@@ -5,11 +5,13 @@ package migrations
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -23,15 +25,23 @@ const (
 	// serialize migration runs across concurrent server/scheduler startups.
 	advisoryLockKey int64 = 0x6d696e6973636f72
 
-	createMigrationsTableSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+	createMigrationsTableSQL = `CREATE TABLE IF NOT EXISTS mini_score_schema_migrations (
     version TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`
-	advisoryLockSQL    = `SELECT pg_advisory_lock($1)`
-	advisoryUnlockSQL  = `SELECT pg_advisory_unlock($1)`
-	selectAppliedSQL   = `SELECT version FROM schema_migrations`
-	recordMigrationSQL = `INSERT INTO schema_migrations (version) VALUES ($1)`
+	advisoryLockSQL         = `SELECT pg_advisory_lock($1)`
+	advisoryUnlockSQL       = `SELECT pg_advisory_unlock($1)`
+	selectAppliedSQL        = `SELECT version FROM mini_score_schema_migrations`
+	recordMigrationSQL      = `INSERT INTO mini_score_schema_migrations (version) VALUES ($1)`
+	recordMigrationIfNewSQL = `INSERT INTO mini_score_schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`
+	detectLegacyTableSQL    = `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'schema_migrations' AND column_name = 'dirty')`
+	selectLegacyVersionSQL  = `SELECT version, dirty FROM schema_migrations ORDER BY version DESC LIMIT 1`
 )
+
+type legacyMigrationState struct {
+	Version int64 `db:"version"`
+	Dirty   bool  `db:"dirty"`
+}
 
 // Migration describes a single embedded up migration.
 type Migration struct {
@@ -92,6 +102,12 @@ func Run(ctx context.Context, db *sqlx.DB) (retErr error) {
 		appliedSet[version] = struct{}{}
 	}
 
+	if len(applied) == 0 {
+		if err := baselineLegacyMigrations(ctx, conn, migs, appliedSet); err != nil {
+			return err
+		}
+	}
+
 	for _, m := range migs {
 		if _, ok := appliedSet[m.Version]; ok {
 			continue
@@ -103,6 +119,58 @@ func Run(ctx context.Context, db *sqlx.DB) (retErr error) {
 	}
 
 	return nil
+}
+
+// baselineLegacyMigrations detects databases initialized with the older
+// golang-migrate schema_migrations table and records all embedded migrations
+// up to the legacy version as already applied in the embedded tracking table.
+func baselineLegacyMigrations(ctx context.Context, conn *sqlx.Conn, migs []Migration, appliedSet map[string]struct{}) error {
+	var legacyExists bool
+	if err := conn.GetContext(ctx, &legacyExists, detectLegacyTableSQL); err != nil {
+		return fmt.Errorf("migrations: detect legacy schema_migrations: %w", err)
+	}
+	if !legacyExists {
+		return nil
+	}
+
+	var legacy legacyMigrationState
+	err := conn.GetContext(ctx, &legacy, selectLegacyVersionSQL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("migrations: read legacy schema_migrations: %w", err)
+	}
+	if legacy.Dirty {
+		return fmt.Errorf("migrations: legacy schema_migrations is dirty at version %d", legacy.Version)
+	}
+
+	for _, m := range migs {
+		number, err := migrationNumber(m.Version)
+		if err != nil {
+			return err
+		}
+		if int64(number) > legacy.Version {
+			continue
+		}
+		if _, err := conn.ExecContext(ctx, recordMigrationIfNewSQL, m.Version); err != nil {
+			return fmt.Errorf("migrations: baseline legacy migration %s: %w", m.Version, err)
+		}
+		appliedSet[m.Version] = struct{}{}
+	}
+	return nil
+}
+
+func migrationNumber(version string) (int, error) {
+	prefix, _, ok := strings.Cut(version, "_")
+	if !ok {
+		return 0, fmt.Errorf("migrations: invalid migration version %q", version)
+	}
+	n, err := strconv.Atoi(prefix)
+	if err != nil {
+		return 0, fmt.Errorf("migrations: invalid migration version %q: %w", version, err)
+	}
+	return n, nil
 }
 
 // MustRun is like Run but panics if the migrations cannot be applied. It is

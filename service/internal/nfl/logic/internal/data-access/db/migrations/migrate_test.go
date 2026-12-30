@@ -175,3 +175,57 @@ func TestRunNilDB(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nil database")
 }
+
+func TestRunBaselinesLegacyGolangMigrateVersion(t *testing.T) {
+	db, mock := newMockDB(t)
+	migs, err := embeddedMigrations()
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(migs), 5)
+
+	expectLockAndTable(mock)
+	mock.ExpectQuery(selectAppliedSQL).WillReturnRows(sqlmock.NewRows([]string{"version"}))
+	mock.ExpectQuery(detectLegacyTableSQL).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(selectLegacyVersionSQL).WillReturnRows(sqlmock.NewRows([]string{"version", "dirty"}).AddRow(int64(3), false))
+
+	for _, m := range migs[:3] {
+		mock.ExpectExec(recordMigrationIfNewSQL).
+			WithArgs(m.Version).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	for _, m := range migs[3:] {
+		mock.ExpectBegin()
+		mock.ExpectExec(m.SQL).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(recordMigrationSQL).
+			WithArgs(m.Version).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+	}
+	expectUnlock(mock)
+
+	require.NoError(t, Run(context.Background(), db))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRunRejectsDirtyLegacySchemaMigrations(t *testing.T) {
+	db, mock := newMockDB(t)
+
+	expectLockAndTable(mock)
+	mock.ExpectQuery(selectAppliedSQL).WillReturnRows(sqlmock.NewRows([]string{"version"}))
+	mock.ExpectQuery(detectLegacyTableSQL).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(selectLegacyVersionSQL).WillReturnRows(sqlmock.NewRows([]string{"version", "dirty"}).AddRow(int64(3), true))
+	expectUnlock(mock)
+
+	err := Run(context.Background(), db)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "dirty")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMigrationNumber(t *testing.T) {
+	n, err := migrationNumber("000005_unique_team_abbreviation")
+	require.NoError(t, err)
+	assert.Equal(t, 5, n)
+
+	_, err = migrationNumber("bad")
+	require.Error(t, err)
+}
