@@ -3,7 +3,6 @@ package scraper
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -32,25 +31,7 @@ func New(httpClient *http.Client) *Scraper {
 }
 
 func (s *Scraper) FetchSchedule() (BySeasonType, error) {
-	url := ESPNDomain + "/nfl/schedule"
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("unable to create request for %s: %w", url, err)
-	}
-
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("unable to make request for %s: %w", url, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	bytes, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, fmt.Errorf("unable to read bytes from request %s: %w", url, err)
-	}
-
-	return findWeeksFromBytes(bytes)
+	return s.fetchSchedule()
 }
 
 func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
@@ -99,24 +80,7 @@ func (s *Scraper) FetchGamesForWeeks(weeks []Week) (Games, error) {
 }
 
 func (s *Scraper) FetchGamesForWeek(week Week) (Games, error) {
-	url := ESPNDomain + week.URL
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return Games(nil), fmt.Errorf("unable to create request for %s: %w", url, err)
-	}
-
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return Games(nil), fmt.Errorf("unable to make request for %s: %w", url, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	bytes, err := io.ReadAll(res.Body)
-	if err != nil {
-		return Games(nil), fmt.Errorf("unable to read bytes from request %s: %w", url, err)
-	}
-	return findGamesFromBytes(bytes)
+	return s.fetchGamesForWeek(week)
 }
 func findGamesFromBytes(bArr []byte) (Games, error) {
 
@@ -132,23 +96,7 @@ func findGamesFromBytes(bArr []byte) (Games, error) {
 	return games, nil
 }
 func (s *Scraper) FetchGameInfo(gameID string) (GameInfo, error) {
-	url := ESPNDomain + "/nfl/game/_/gameId/" + gameID
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return GameInfo{}, fmt.Errorf("unable to create request for %s: %w", url, err)
-	}
-
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return GameInfo{}, fmt.Errorf("unable to make request for %s: %w", url, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	bytes, err := io.ReadAll(res.Body)
-	if err != nil {
-		return GameInfo{}, fmt.Errorf("unable to read bytes from request %s: %w", url, err)
-	}
-	return findGameInfoFromBytes(bytes)
+	return s.fetchGameInfo(gameID)
 }
 
 func findGameInfoFromBytes(bArr []byte) (GameInfo, error) {
