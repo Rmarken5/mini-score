@@ -1,6 +1,10 @@
 package scraper
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 const (
 	PreSeason  SeasonType = 1
@@ -129,10 +133,13 @@ type (
 )
 
 func (ct *CustomTime) UnmarshalJSON(b []byte) error {
-	s := string(b)
-	t, err := time.Parse(customTimeLayout, s[1:len(s)-1])
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("unmarshaling custom time: %w", err)
+	}
+	t, err := time.Parse(customTimeLayout, s)
 	if err != nil {
-		return err
+		return fmt.Errorf("parsing custom time %q: %w", s, err)
 	}
 	ct.Time = t.UTC()
 	return nil

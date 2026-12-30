@@ -25,7 +25,7 @@ func NewGameQuarterScoreDAOImpl(logger zerolog.Logger, db *sqlx.DB) *GameQuarter
 const getQuarterScoreByUniqueStmt = "select id, game_id, team_id, quarter, score, created_at, updated_at, deleted_at from game_quarter_score where game_id = $1 and team_id=(select id from team where abbreviation = $2) and quarter = $3;"
 
 func (g *GameQuarterScoreDAOImpl) GetQuarterScoreBy(gameID string, teamAbv string, quarter string) (GameQuarterScore, error) {
-	logger := g.logger.With().Str("method", "InsertQuarterScore").Logger()
+	logger := g.logger.With().Str("method", "GetQuarterScoreBy").Logger()
 
 	logger.Info().Msgf("getting quarterScore for game: %s, team: %s, quarter: %s", gameID, teamAbv, quarter)
 	var gqs = GameQuarterScore{}
@@ -60,9 +60,16 @@ func (g *GameQuarterScoreDAOImpl) UpdateQuarterScore(score int, gameID string, t
 	logger := g.logger.With().Str("method", "UpdateQuarterScore").Logger()
 	logger.Info().Msgf("updating score GAME: %s, TEAM: %s, QUARTER: %s", gameID, teamAbv, quarter)
 
-	_, err := g.db.Exec(updateScoreStmt, score, gameID, teamAbv, quarter)
+	res, err := g.db.Exec(updateScoreStmt, score, gameID, teamAbv, quarter)
 	if err != nil {
 		return errors.Join(err, ErrUpdateQuarterScore)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return errors.Join(err, ErrUpdateQuarterScore)
+	}
+	if rows == 0 {
+		return fmt.Errorf("quarter score for game %s, team %s, quarter %s not found: %w", gameID, teamAbv, quarter, errors.Join(ErrNoQuarterScore, ErrUpdateQuarterScore))
 	}
 
 	return nil

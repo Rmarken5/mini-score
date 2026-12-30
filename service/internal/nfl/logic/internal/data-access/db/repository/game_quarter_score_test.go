@@ -81,6 +81,12 @@ func TestGameQuarterScoreDAOImpl_UpdateQuarterScore(t *testing.T) {
 			},
 			err: ErrUpdateQuarterScore,
 		},
+		"should return no quarter score error when no rows affected": {
+			mockDB: func(db *sql.DB, sqlMock sqlmock.Sqlmock) {
+				sqlMock.ExpectExec(regexp.QuoteMeta(updateScoreStmt)).WillReturnResult(sqlmock.NewResult(0, 0))
+			},
+			err: ErrNoQuarterScore,
+		},
 	}
 
 	for name, tc := range testCases {

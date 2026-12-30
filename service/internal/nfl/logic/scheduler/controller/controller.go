@@ -34,10 +34,16 @@ type (
 		scoreCacheLock       sync.RWMutex
 		clockCache           map[string]string
 		clockCacheLock       sync.RWMutex
+		scoreboardCache      rest.ScoreboardResponse
+		scoreboardFetchedAt  time.Time
+		scoreboardCacheLock  sync.Mutex
 	}
 )
 
-const httpClientTimeout = 15 * time.Second
+const (
+	httpClientTimeout  = 15 * time.Second
+	scoreboardCacheTTL = time.Second
+)
 
 func NewLogic(logger zerolog.Logger, db *sqlx.DB) *Logic {
 
@@ -395,9 +401,26 @@ func (l *Logic) clockCacheByGameID(gameID string) string {
 	return l.clockCache[gameID]
 }
 
+func (l *Logic) getScoreboard() (rest.ScoreboardResponse, error) {
+	l.scoreboardCacheLock.Lock()
+	defer l.scoreboardCacheLock.Unlock()
+
+	if !l.scoreboardFetchedAt.IsZero() && time.Since(l.scoreboardFetchedAt) < scoreboardCacheTTL {
+		return l.scoreboardCache, nil
+	}
+
+	resp, err := l.requester.GetScoreboard()
+	if err != nil {
+		return rest.ScoreboardResponse{}, err
+	}
+	l.scoreboardCache = resp
+	l.scoreboardFetchedAt = time.Now()
+	return resp, nil
+}
+
 func (l *Logic) getClockAndPeriodForGameID(gameID string) (string, string, error) {
 	logger := l.logger.With().Str("method", "GetScheduleForGameID").Logger()
-	resp, err := l.requester.GetScoreboard()
+	resp, err := l.getScoreboard()
 	if err != nil {
 		logger.Error().Err(err).Msgf("While getting scoreboard for gameID: %s", gameID)
 		return "", "", err

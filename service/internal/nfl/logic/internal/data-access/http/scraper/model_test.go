@@ -1,11 +1,34 @@
 package scraper
 
 import (
+	"encoding/json"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestCustomTimeUnmarshalJSON(t *testing.T) {
+	t.Run("valid timestamp", func(t *testing.T) {
+		var ct CustomTime
+		require.NoError(t, json.Unmarshal([]byte(`"2026-12-31T20:15Z"`), &ct))
+		assert.Equal(t, time.Date(2026, 12, 31, 20, 15, 0, 0, time.UTC), ct.Time)
+	})
+
+	for name, input := range map[string]string{
+		"zero":      `0`,
+		"null":      `null`,
+		"bad shape": `"not-a-date"`,
+		"number":    `123`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ct CustomTime
+			assert.Error(t, json.Unmarshal([]byte(input), &ct))
+		})
+	}
+}
 
 func TestBySeasonType_Len(t *testing.T) {
 	weeks := BySeasonType{

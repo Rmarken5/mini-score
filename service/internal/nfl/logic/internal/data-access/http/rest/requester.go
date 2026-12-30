@@ -39,6 +39,11 @@ func (r *RequesterImpl) GetScoreboard() (ScoreboardResponse, error) {
 		logger.Error().Err(err).Msgf("while making request to: %s", scoreboardURL)
 		return ScoreboardResponse{}, err
 	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			logger.Error().Err(err).Msg("While closing response body")
+		}
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		logger.Error().Msgf("status code %d while making request to %s", resp.StatusCode, scoreboardURL)
@@ -46,18 +51,10 @@ func (r *RequesterImpl) GetScoreboard() (ScoreboardResponse, error) {
 	}
 
 	var scoreboardResp ScoreboardResponse
-	err = json.NewDecoder(resp.Body).Decode(&scoreboardResp)
-	if err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&scoreboardResp); err != nil {
 		logger.Error().Err(err).Msg("while decoding response")
 		return ScoreboardResponse{}, err
 	}
-	defer func() {
-		err := resp.Body.Close()
-		if err != nil {
-			logger.Error().Err(err).Msg("While closing response body")
-		}
-	}()
 
 	return scoreboardResp, nil
-
 }

@@ -1238,3 +1238,40 @@ func TestLogic_UpdateGameSynchronous(t *testing.T) {
 	assert.Equal(t, map[string]int{"123|ABC|1": 7, "123|DEF|1": 10}, l.gameTeamQuarterCache)
 	assert.Equal(t, "12:34", l.clockCacheByGameID("123"))
 }
+
+func TestLogic_GetScoreboardCachesWithinTTL(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockRequester := rest.NewMockRequester(ctrl)
+
+	var response rest.ScoreboardResponse
+	response.Content.SBData.Events = []rest.Event{{
+		UID: "espn:123",
+	}}
+	response.Content.SBData.Events[0].Status.DisplayClock = "12:34"
+	response.Content.SBData.Events[0].Status.Period = 2
+
+	mockRequester.EXPECT().GetScoreboard().Return(response, nil).Times(2)
+
+	l := &Logic{
+		logger:    zerolog.Nop(),
+		requester: mockRequester,
+	}
+
+	clock, period, err := l.getClockAndPeriodForGameID("123")
+	assert.NoError(t, err)
+	assert.Equal(t, "12:34", clock)
+	assert.Equal(t, "2", period)
+
+	// Second call within the TTL should be served from cache.
+	clock, period, err = l.getClockAndPeriodForGameID("123")
+	assert.NoError(t, err)
+	assert.Equal(t, "12:34", clock)
+	assert.Equal(t, "2", period)
+
+	// Expire the cache and verify a fresh fetch occurs.
+	l.scoreboardFetchedAt = time.Now().Add(-2 * scoreboardCacheTTL)
+	clock, period, err = l.getClockAndPeriodForGameID("123")
+	assert.NoError(t, err)
+	assert.Equal(t, "12:34", clock)
+	assert.Equal(t, "2", period)
+}

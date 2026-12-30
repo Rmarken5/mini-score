@@ -225,6 +225,12 @@ func TestGameDAOImpl_UpdateQuarterGameClock(t *testing.T) {
 			},
 			err: ErrUpdateGameClock,
 		},
+		"should return no game error when no rows affected": {
+			mockDB: func(db *sql.DB, sqlMock sqlmock.Sqlmock) {
+				sqlMock.ExpectExec(regexp.QuoteMeta(updateQuarterGameClock)).WillReturnResult(sqlmock.NewResult(0, 0))
+			},
+			err: ErrNoGame,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -244,6 +250,43 @@ func TestGameDAOImpl_UpdateQuarterGameClock(t *testing.T) {
 
 			// Assert the results
 			assert.ErrorIs(t, err, tc.err)
+		})
+	}
+}
+
+func TestGameDAOImpl_UpdateGameClockAndTimeMissingGame(t *testing.T) {
+	testCases := map[string]struct {
+		stmt string
+		call func(dao *GameDAOImpl) error
+		err  error
+	}{
+		"update game clock": {
+			stmt: updateGameClock,
+			call: func(dao *GameDAOImpl) error { return dao.UpdateGameClock("missing", "12:00") },
+			err:  ErrNoGame,
+		},
+		"update game time": {
+			stmt: updateGameTimeStmt,
+			call: func(dao *GameDAOImpl) error { return dao.UpdateGameTime("missing", time.Now()) },
+			err:  ErrNoGame,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			assert.NoError(t, err)
+			defer func() { _ = db.Close() }()
+
+			mock.ExpectExec(regexp.QuoteMeta(tc.stmt)).WillReturnResult(sqlmock.NewResult(0, 0))
+			dao := &GameDAOImpl{
+				logger: zerolog.Nop(),
+				db:     sqlx.NewDb(db, "postgres"),
+			}
+
+			err = tc.call(dao)
+			assert.ErrorIs(t, err, tc.err)
+			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
 }
