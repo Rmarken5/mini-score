@@ -13,6 +13,7 @@ import (
 
 const (
 	contentTypeTextPlain = "text/plain; charset=utf-8"
+	contentTypeJSON      = "application/json; charset=utf-8"
 
 	cacheControlIndex     = "public, max-age=3600"
 	cacheControlImmutable = "public, max-age=86400"
@@ -116,14 +117,23 @@ func cacheControlFor(immutable bool) string {
 	return cacheControlShort
 }
 
-// mlbResponseCacheControl returns a long-lived cache policy once the requested
-// calendar day has ended.
-func mlbResponseCacheControl(date time.Time, dateSpecified bool, now time.Time) string {
+// dayResponseCacheControl returns a long-lived cache policy once the requested
+// Eastern calendar day has ended. dayEnd is the following midnight in Eastern
+// time, not UTC midnight: evening games on the requested day are still live
+// after UTC midnight and must keep the short cache policy.
+func dayResponseCacheControl(date time.Time, dateSpecified bool, now time.Time) string {
 	if !dateSpecified {
 		return cacheControlShort
 	}
-	dayEnd := date.AddDate(0, 0, 1)
+	year, month, day := date.Date()
+	dayEnd := time.Date(year, month, day+1, 0, 0, 0, 0, easternLocation)
 	return cacheControlFor(!now.Before(dayEnd))
+}
+
+// mlbResponseCacheControl returns a long-lived cache policy once the requested
+// calendar day has ended.
+func mlbResponseCacheControl(date time.Time, dateSpecified bool, now time.Time) string {
+	return dayResponseCacheControl(date, dateSpecified, now)
 }
 
 // nflResponseCacheControl returns a long-lived cache policy once the

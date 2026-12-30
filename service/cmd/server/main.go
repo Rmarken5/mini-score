@@ -143,6 +143,18 @@ func newRouter(logger zerolog.Logger, db *sqlx.DB, mlbFacade mlbfacade.ScoreFaca
 	e.GET("/nfl/:date", s.PrintFootballGames)
 	e.GET("/nfl", s.PrintFootballGames)
 
+	v1 := e.Group("/v1", middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins:  []string{"*"},
+		AllowMethods:  []string{http.MethodGet, http.MethodHead, http.MethodOptions},
+		AllowHeaders:  []string{"If-None-Match", echo.HeaderContentType},
+		ExposeHeaders: []string{"ETag"},
+		MaxAge:        86400,
+	}))
+	v1.GET("/mlb/:date", s.BaseballScoreboardJSON)
+	v1.GET("/mlb", s.BaseballScoreboardJSON)
+	v1.GET("/nfl/:date", s.FootballScoreboardJSON)
+	v1.GET("/nfl", s.FootballScoreboardJSON)
+
 	return e
 }
 

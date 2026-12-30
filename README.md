@@ -5,6 +5,8 @@ Endpoints:
 - `GET /` - directory page
 - `GET /mlb` or `GET /mlb/{YYYY-MM-DD}` - MLB scores (pretty grid by default; `?format=compact` renders one line per game)
 - `GET /nfl` or `GET /nfl/{YYYY-MM-DD}` - NFL scoreboard for the Tuesday–Monday week containing the date (pretty grid by default; `?format=compact` renders one line per game)
+- `GET /v1/mlb` or `GET /v1/mlb/{YYYY-MM-DD}` - versioned read-only MLB scoreboard JSON (today when no date is given)
+- `GET /v1/nfl` or `GET /v1/nfl/{YYYY-MM-DD}` - versioned read-only NFL scoreboard JSON for a single Eastern calendar day (today when no date is given)
 - `GET /health` - liveness probe
 - `GET /readyz` - readiness probe
 
@@ -16,6 +18,58 @@ BAL@CIN 0-0 Thu, 8:15 PM
 ```
 
 An unsupported `format` value returns `400 Bad Request`.
+
+## JSON API (v1)
+
+The `/v1` routes are versioned, read-only JSON scoreboards intended for the
+mobile app. They are built on the same MLB/NFL data loading paths as the text
+routes, but NFL `/v1` responses are filtered to the single requested Eastern
+calendar day (not the full Tuesday–Monday week).
+
+Response schema:
+
+```json
+{
+  "date": "2026-12-30",
+  "league": "nfl",
+  "games": [
+    {
+      "id": "401772123",
+      "startTime": "2026-12-31T01:15:00Z",
+      "away": {"abbr": "BAL", "score": 0},
+      "home": {"abbr": "CIN", "score": 0},
+      "status": "pre",
+      "detail": "Thu, 8:15 PM"
+    }
+  ]
+}
+```
+
+- `date` is the requested date (`YYYY-MM-DD`); `league` is `mlb` or `nfl`.
+- `games` is always a JSON array (never `null`), sorted by `startTime`
+  ascending then `id`. It is empty when there are no games.
+- `id` is the MLB `gamePk` as a decimal string, or the NFL game ID.
+- `startTime` is RFC3339 in UTC.
+- `away` and `home` contain the team `abbr` and current `score` (runs for MLB,
+  sum of quarter scores for NFL; `0` when unknown).
+- `status` is one of `pre`, `live`, `final`, `delayed`, `postponed`, or
+  `canceled`.
+- `detail` is a display-ready short string (for example `Final`, `Delayed`,
+  `Top 7th`, `Q4 05:43`, `Thu, 8:15 PM`, or `TBD`).
+
+Responses use `application/json; charset=utf-8` and share the existing HTTP
+caching layer: strong quoted `ETag` (variants `mlb:json` and `nfl:json`),
+`If-None-Match` → `304 Not Modified`, `Cache-Control`, and `Vary`.
+`Cache-Control` for `/v1` is day-based for both leagues: once the requested
+Eastern calendar day has ended the response uses `public, max-age=86400`;
+today, future dates, and requests without a date use
+`public, max-age=5, stale-while-revalidate=25`.
+
+CORS is enabled on the `/v1` group only: any origin (`*`), `GET`/`HEAD`/`OPTIONS`,
+`If-None-Match` and `Content-Type` request headers, `ETag` exposed, and
+preflight max age `86400`. Invalid dates return `400`, internal failures return
+a generic `500` without leaking underlying error text, and a facade without the
+structured endpoint returns `501`.
 
 ## Quickstart (Docker Compose)
 
