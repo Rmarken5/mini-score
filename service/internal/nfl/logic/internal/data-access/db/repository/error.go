@@ -15,4 +15,5 @@ var (
 
 	ErrInsertQuarterScore = errors.New("error inserting quarter score into database")
 	ErrUpdateQuarterScore = errors.New("error updating quarter score into database")
+	ErrUpdateGames        = errors.New("error updating games in database")
 )

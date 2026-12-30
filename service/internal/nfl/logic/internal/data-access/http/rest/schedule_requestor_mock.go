@@ -9,6 +9,7 @@
 package rest
 
 import (
+	context "context"
 	reflect "reflect"
 
 	gomock "go.uber.org/mock/gomock"
@@ -37,6 +38,21 @@ func (m *MockRequester) EXPECT() *MockRequesterMockRecorder {
 	return m.recorder
 }
 
+// GetGameSummary mocks base method.
+func (m *MockRequester) GetGameSummary(ctx context.Context, eventID string) (SummaryResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetGameSummary", ctx, eventID)
+	ret0, _ := ret[0].(SummaryResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetGameSummary indicates an expected call of GetGameSummary.
+func (mr *MockRequesterMockRecorder) GetGameSummary(ctx, eventID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetGameSummary", reflect.TypeOf((*MockRequester)(nil).GetGameSummary), ctx, eventID)
+}
+
 // GetScoreboard mocks base method.
 func (m *MockRequester) GetScoreboard() (ScoreboardResponse, error) {
 	m.ctrl.T.Helper()
@@ -50,4 +66,19 @@ func (m *MockRequester) GetScoreboard() (ScoreboardResponse, error) {
 func (mr *MockRequesterMockRecorder) GetScoreboard() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScoreboard", reflect.TypeOf((*MockRequester)(nil).GetScoreboard))
+}
+
+// GetScoreboardContext mocks base method.
+func (m *MockRequester) GetScoreboardContext(ctx context.Context) (ScoreboardResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetScoreboardContext", ctx)
+	ret0, _ := ret[0].(ScoreboardResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetScoreboardContext indicates an expected call of GetScoreboardContext.
+func (mr *MockRequesterMockRecorder) GetScoreboardContext(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScoreboardContext", reflect.TypeOf((*MockRequester)(nil).GetScoreboardContext), ctx)
 }

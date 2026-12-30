@@ -9,6 +9,7 @@
 package scraper
 
 import (
+	context "context"
 	reflect "reflect"
 
 	gomock "go.uber.org/mock/gomock"
@@ -52,6 +53,21 @@ func (mr *MockScheduleScraperMockRecorder) FetchGameInfo(arg0 any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGameInfo", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGameInfo), arg0)
 }
 
+// FetchGameInfoContext mocks base method.
+func (m *MockScheduleScraper) FetchGameInfoContext(ctx context.Context, gameID string) (GameInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchGameInfoContext", ctx, gameID)
+	ret0, _ := ret[0].(GameInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchGameInfoContext indicates an expected call of FetchGameInfoContext.
+func (mr *MockScheduleScraperMockRecorder) FetchGameInfoContext(ctx, gameID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGameInfoContext", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGameInfoContext), ctx, gameID)
+}
+
 // FetchGamesForWeek mocks base method.
 func (m *MockScheduleScraper) FetchGamesForWeek(arg0 Week) (Games, error) {
 	m.ctrl.T.Helper()
@@ -65,6 +81,21 @@ func (m *MockScheduleScraper) FetchGamesForWeek(arg0 Week) (Games, error) {
 func (mr *MockScheduleScraperMockRecorder) FetchGamesForWeek(arg0 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGamesForWeek", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGamesForWeek), arg0)
+}
+
+// FetchGamesForWeekContext mocks base method.
+func (m *MockScheduleScraper) FetchGamesForWeekContext(ctx context.Context, week Week) (Games, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchGamesForWeekContext", ctx, week)
+	ret0, _ := ret[0].(Games)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchGamesForWeekContext indicates an expected call of FetchGamesForWeekContext.
+func (mr *MockScheduleScraperMockRecorder) FetchGamesForWeekContext(ctx, week any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGamesForWeekContext", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGamesForWeekContext), ctx, week)
 }
 
 // FetchGamesForWeeks mocks base method.
@@ -82,6 +113,21 @@ func (mr *MockScheduleScraperMockRecorder) FetchGamesForWeeks(arg0 any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGamesForWeeks", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGamesForWeeks), arg0)
 }
 
+// FetchGamesForWeeksContext mocks base method.
+func (m *MockScheduleScraper) FetchGamesForWeeksContext(ctx context.Context, weeks []Week) (Games, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchGamesForWeeksContext", ctx, weeks)
+	ret0, _ := ret[0].(Games)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchGamesForWeeksContext indicates an expected call of FetchGamesForWeeksContext.
+func (mr *MockScheduleScraperMockRecorder) FetchGamesForWeeksContext(ctx, weeks any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchGamesForWeeksContext", reflect.TypeOf((*MockScheduleScraper)(nil).FetchGamesForWeeksContext), ctx, weeks)
+}
+
 // FetchSchedule mocks base method.
 func (m *MockScheduleScraper) FetchSchedule() (BySeasonType, error) {
 	m.ctrl.T.Helper()
@@ -95,4 +141,19 @@ func (m *MockScheduleScraper) FetchSchedule() (BySeasonType, error) {
 func (mr *MockScheduleScraperMockRecorder) FetchSchedule() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchSchedule", reflect.TypeOf((*MockScheduleScraper)(nil).FetchSchedule))
+}
+
+// FetchScheduleContext mocks base method.
+func (m *MockScheduleScraper) FetchScheduleContext(ctx context.Context) (BySeasonType, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchScheduleContext", ctx)
+	ret0, _ := ret[0].(BySeasonType)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchScheduleContext indicates an expected call of FetchScheduleContext.
+func (mr *MockScheduleScraperMockRecorder) FetchScheduleContext(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchScheduleContext", reflect.TypeOf((*MockScheduleScraper)(nil).FetchScheduleContext), ctx)
 }

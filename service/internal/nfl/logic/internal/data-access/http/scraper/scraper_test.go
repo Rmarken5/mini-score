@@ -1,8 +1,11 @@
 package scraper
 
 import (
+	"context"
 	"embed"
 	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -192,4 +195,54 @@ func TestFindGameInfoFromBytesExtraction(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "gmStrp")
 	})
+}
+
+type scraperRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f scraperRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestScraperContextIsPassedToRequest(t *testing.T) {
+	type ctxKey string
+	const key ctxKey = "scraper-test"
+	ctx := context.WithValue(context.Background(), key, "value")
+
+	var saw any
+	client := &http.Client{Transport: scraperRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		saw = r.Context().Value(key)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"gameId":42,"gamepackageJSON":{"header":{"id":"42","competitions":[{"competitors":[]}]}}}`)),
+		}, nil
+	})}
+	s := New(client)
+	info, err := s.FetchGameInfoContext(ctx, "42")
+	require.NoError(t, err)
+	assert.Equal(t, "value", saw)
+	assert.Equal(t, "42", info.GameID)
+}
+
+func TestScraperReturnsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client := &http.Client{Transport: scraperRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return nil, r.Context().Err()
+	})}
+	s := New(client)
+	_, err := s.FetchScheduleContext(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestScraperReturnsParseErrorAsUpstreamError(t *testing.T) {
+	client := &http.Client{Transport: scraperRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"content":{}}`)),
+		}, nil
+	})}
+	s := New(client)
+	_, err := s.FetchScheduleContext(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unable to find weeks")
 }

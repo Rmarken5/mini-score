@@ -40,7 +40,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should insert game when game doesn't exist": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -116,7 +116,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(scraper.Games{
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(scraper.Games{
 					"20230911": {
 						scraper.Game{
 							ID:          "12345",
@@ -145,7 +145,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when insert fails": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -221,7 +221,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(scraper.Games{
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(scraper.Games{
 					"20230911": {
 						scraper.Game{
 							ID:          "12345",
@@ -250,7 +250,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when update when game exists": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -326,7 +326,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(scraper.Games{
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(scraper.Games{
 					"20230911": {
 						scraper.Game{
 							ID:          "12345",
@@ -356,7 +356,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when update fails": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -432,7 +432,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(scraper.Games{
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(scraper.Games{
 					"20230911": {
 						scraper.Game{
 							ID:          "12345",
@@ -462,7 +462,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when getGame fails": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -538,7 +538,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(scraper.Games{
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(scraper.Games{
 					"20230911": {
 						scraper.Game{
 							ID:          "12345",
@@ -565,7 +565,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when FetchGamesForWeeks fails": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week{{
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week{{
 					Text:  uuid.NewString(),
 					Label: uuid.NewString(),
 					StartDate: scraper.CustomTime{
@@ -641,7 +641,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						IsActive:   true,
 					},
 				}, nil).AnyTimes()
-				mockScraper.EXPECT().FetchGamesForWeeks(gomock.Any()).Return(make(scraper.Games), errors.New("error")).AnyTimes()
+				mockScraper.EXPECT().FetchGamesForWeeksContext(gomock.Any(), gomock.Any()).Return(make(scraper.Games), errors.New("error")).AnyTimes()
 
 				return mockScraper
 			},
@@ -649,7 +649,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 		"should continue when FetchSchedule fails": {
 			mockScraper: func(ctrl *gomock.Controller) *scraper.MockScheduleScraper {
 				mockScraper := scraper.NewMockScheduleScraper(ctrl)
-				mockScraper.EXPECT().FetchSchedule().Return([]scraper.Week(nil), errors.New("error")).AnyTimes()
+				mockScraper.EXPECT().FetchScheduleContext(gomock.Any()).Return([]scraper.Week(nil), errors.New("error")).AnyTimes()
 
 				return mockScraper
 			},

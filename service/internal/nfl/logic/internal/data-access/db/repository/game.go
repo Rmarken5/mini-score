@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/jmoiron/sqlx"
 	"github.com/rs/zerolog"
+	"strings"
 	"time"
 )
 
@@ -27,7 +28,7 @@ values (:id, :game_time, :quarter, :game_clock, :away_team, :home_team);`
 
 func (g *GameDAOImpl) InsertGame(game Game) error {
 	logger := g.logger.With().Str("method", "InsertGame").Logger()
-	logger.Info().Msgf("inserting game: %+v", game)
+	logger.Debug().Msgf("inserting game: %+v", game)
 
 	_, err := g.db.NamedExec(insertGameStmt, &game)
 	if err != nil {
@@ -39,7 +40,7 @@ func (g *GameDAOImpl) InsertGame(game Game) error {
 
 func (g *GameDAOImpl) InsertGameWithQuarterScores(game Game, quarterScores []GameQuarterScore) error {
 	logger := g.logger.With().Str("method", "InsertGameWithQuarterScores").Logger()
-	logger.Info().Msgf("inserting game with %d quarter scores: %+v", len(quarterScores), game)
+	logger.Debug().Msgf("inserting game with %d quarter scores: %+v", len(quarterScores), game)
 
 	tx, err := g.db.Beginx()
 	if err != nil {
@@ -67,7 +68,7 @@ const getGamesStmt = "select id, game_time, quarter, game_clock, away_team, home
 
 func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) {
 	logger := g.logger.With().Str("method", "GetGames").Logger()
-	logger.Info().Msgf("getting games between %s and %s", start, end)
+	logger.Debug().Msgf("getting games between %s and %s", start, end)
 
 	args := []interface{}{start}
 	stmt := getGamesStmt
@@ -79,10 +80,10 @@ func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) 
 	err := g.db.Select(games, stmt, args...)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
+			logger.Debug().Msgf("No game for %s, %s, %s", start, end, err)
 			return nil, errors.Join(err, ErrNoGames)
 		}
-		logger.Info().Msgf("sql error: %s", err)
+		logger.Debug().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
 	}
 
@@ -105,7 +106,7 @@ FROM
 
 func (g *GameDAOImpl) GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Game, error) {
 	logger := g.logger.With().Str("method", "GetGamesWithTeamAbv").Logger()
-	logger.Info().Msgf("getting games between %s and %s", start, end)
+	logger.Debug().Msgf("getting games between %s and %s", start, end)
 
 	args := []interface{}{start}
 	stmt := GetGamesWithTeamAbvStmt
@@ -117,10 +118,10 @@ func (g *GameDAOImpl) GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Ga
 	err := g.db.Select(games, stmt, args...)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
+			logger.Debug().Msgf("No game for %s, %s, %s", start, end, err)
 			return nil, errors.Join(err, ErrNoGames)
 		}
-		logger.Info().Msgf("sql error: %s", err)
+		logger.Debug().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
 	}
 
@@ -131,13 +132,13 @@ const getGameStmt = "select id, game_time, quarter, game_clock, away_team, home_
 
 func (g *GameDAOImpl) GetGame(gameID string) (Game, error) {
 	logger := g.logger.With().Str("method", "GetGame").Logger()
-	logger.Info().Msgf("getting game for gameID %s", gameID)
+	logger.Debug().Msgf("getting game for gameID %s", gameID)
 
 	var game = &Game{}
 	err := g.db.Get(game, getGameStmt, gameID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No game for %s, %s", gameID, err)
+			logger.Debug().Msgf("No game for %s, %s", gameID, err)
 			return Game{}, errors.Join(err, ErrNoGame)
 		}
 		return Game{}, errors.Join(err, ErrSqlError)
@@ -150,11 +151,11 @@ const updateQuarterGameClock = "UPDATE GAME set game_clock = $1, quarter = $2 wh
 
 func (g *GameDAOImpl) UpdateQuarterGameClock(gameID string, quarter string, gameClock string) error {
 	logger := g.logger.With().Str("method", "UpdateQuarterGameClock").Logger()
-	logger.Info().Msgf("updating game %s", gameID)
+	logger.Debug().Msgf("updating game %s", gameID)
 
 	res, err := g.db.Exec(updateQuarterGameClock, gameClock, quarter, gameID)
 	if err != nil {
-		logger.Info().Msgf("error updating game %s, %s", gameID, err)
+		logger.Debug().Msgf("error updating game %s, %s", gameID, err)
 		return errors.Join(err, ErrUpdateGameClock)
 	}
 	rows, err := res.RowsAffected()
@@ -172,11 +173,11 @@ const updateGameClock = "UPDATE GAME set game_clock = $1 where id = $2 and delet
 
 func (g *GameDAOImpl) UpdateGameClock(gameID string, gameClock string) error {
 	logger := g.logger.With().Str("method", "UpdateGameClock").Logger()
-	logger.Info().Msgf("updating game %s", gameID)
+	logger.Debug().Msgf("updating game %s", gameID)
 
 	res, err := g.db.Exec(updateGameClock, gameClock, gameID)
 	if err != nil {
-		logger.Info().Msgf("error updating game clock %s, %s", gameID, err)
+		logger.Debug().Msgf("error updating game clock %s, %s", gameID, err)
 		return errors.Join(err, ErrUpdateGameClock)
 	}
 	rows, err := res.RowsAffected()
@@ -194,7 +195,7 @@ const updateGameTimeStmt = "UPDATE GAME SET game_time=$1 WHERE id=$2"
 
 func (g *GameDAOImpl) UpdateGameTime(gameID string, gameTime time.Time) error {
 	logger := g.logger.With().Str("method", "UpdateGameTime").Logger()
-	logger.Info().Msgf("updating game %s with gameTime: %v", gameID, gameTime)
+	logger.Debug().Msgf("updating game %s with gameTime: %v", gameID, gameTime)
 	res, err := g.db.Exec(updateGameTimeStmt, gameTime, gameID)
 	if err != nil {
 		return errors.Join(err, ErrUpdateGameTime)
@@ -205,6 +206,35 @@ func (g *GameDAOImpl) UpdateGameTime(gameID string, gameTime time.Time) error {
 	}
 	if rows == 0 {
 		return fmt.Errorf("game %s not found: %w", gameID, errors.Join(ErrNoGame, ErrUpdateGameTime))
+	}
+	return nil
+}
+
+const updateGamesBatchSuffix = ") AS v(id, game_time, quarter, game_clock) WHERE g.id = v.id AND g.deleted_at IS NULL"
+
+// UpdateGamesBatch updates only the provided games (which should already be
+// filtered to changed rows by the caller) in a single SQL statement.
+func (g *GameDAOImpl) UpdateGamesBatch(games []Game) error {
+	if len(games) == 0 {
+		return nil
+	}
+	logger := g.logger.With().Str("method", "UpdateGamesBatch").Logger()
+	logger.Debug().Int("games", len(games)).Msg("batch updating games")
+
+	var sb strings.Builder
+	sb.WriteString("UPDATE game AS g SET game_time = v.game_time, quarter = v.quarter, game_clock = v.game_clock FROM (VALUES ")
+	args := make([]interface{}, 0, len(games)*4)
+	for i, game := range games {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		fmt.Fprintf(&sb, "($%d::text, $%d::timestamptz, $%d::text, $%d::text)", len(args)+1, len(args)+2, len(args)+3, len(args)+4)
+		args = append(args, game.ID, game.GameTime, game.Quarter, game.GameClock)
+	}
+	sb.WriteString(updateGamesBatchSuffix)
+
+	if _, err := g.db.Exec(sb.String(), args...); err != nil {
+		return errors.Join(err, ErrUpdateGames)
 	}
 	return nil
 }
@@ -223,7 +253,7 @@ const getGameTeamQuarterScoreOrderBy = " order by g.id, g.game_time, gqs.team_id
 func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) ([]GameTeamQuarterScore, error) {
 
 	logger := g.logger.With().Str("method", "GetGameTeamQuarterScore").Logger()
-	logger.Info().Msgf("getting games team quarter between %s and %s", start, end)
+	logger.Debug().Msgf("getting games team quarter between %s and %s", start, end)
 
 	args := []interface{}{start}
 	stmt := getGameTeamQuarterScoreStmt
@@ -237,10 +267,10 @@ func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) (
 	err := g.db.Select(&quarterScores, stmt, args...)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No games for %s, %s, %s", start, end, err)
+			logger.Debug().Msgf("No games for %s, %s, %s", start, end, err)
 			return nil, errors.Join(err, ErrNoGames)
 		}
-		logger.Info().Msgf("sql error: %s", err)
+		logger.Debug().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
 	}
 
