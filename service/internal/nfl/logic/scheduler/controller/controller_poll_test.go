@@ -471,3 +471,135 @@ func TestLogic_PollUsesEasternWeekWindow(t *testing.T) {
 	assert.True(t, pollTestNow.After(start))
 	assert.True(t, pollTestNow.Before(end))
 }
+
+func TestLogic_PollReturnsErrorWhenGetGamesFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+
+	event := scheduleEvent("g1", time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC).Format(time.RFC3339), "KC", "BAL", "0", "0")
+	mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+	mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return(nil, errors.New("db down"))
+
+	err := logic.Poll(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "get games")
+	assert.Contains(t, err.Error(), "db down")
+}
+
+func TestLogic_PollReturnsErrNoGamesAsEmpty(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+
+	eventTime := time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC)
+	event := scheduleEvent("g-new", eventTime.Format(time.RFC3339), "KC", "BAL", "0", "0")
+	setEventStatus(&event, "STATUS_SCHEDULED", "pre", "Scheduled", "12:00 PM", "0:00", 0, false)
+
+	mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+	mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return(nil, repository.ErrNoGames)
+	mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(nil, repository.ErrNoGames)
+	mockRepo.EXPECT().GetTeamByAbv("BAL").Return(&repository.Team{ID: uuid.New(), Abbreviation: "BAL"}, nil)
+	mockRepo.EXPECT().GetTeamByAbv("KC").Return(&repository.Team{ID: uuid.New(), Abbreviation: "KC"}, nil)
+	mockRepo.EXPECT().InsertGameWithQuarterScores(gomock.Any(), gomock.Any()).Return(nil)
+
+	require.NoError(t, logic.Poll(context.Background()))
+}
+
+func TestLogic_PollReturnsErrorWhenQuarterScoresFail(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+
+	eventTime := time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC)
+	event := scheduleEvent("g1", eventTime.Format(time.RFC3339), "KC", "BAL", "0", "0")
+	mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+	mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return([]repository.Game{{ID: "g1", GameTime: eventTime}}, nil)
+	mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(nil, errors.New("quarter db down"))
+
+	err := logic.Poll(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "get quarter scores")
+	assert.Contains(t, err.Error(), "quarter db down")
+}
+
+func TestLogic_PollJoinsBatchUpdateError(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+
+	eventTime := time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC)
+	event := scheduleEvent("g1", eventTime.Format(time.RFC3339), "KC", "BAL", "0", "0")
+	setEventStatus(&event, "STATUS_SCHEDULED", "pre", "Scheduled", "12:00 PM", "0:00", 0, false)
+	existing := repository.Game{ID: "g1", GameTime: eventTime, Quarter: "1", GameClock: "10:00"}
+
+	mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+	mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return([]repository.Game{existing}, nil)
+	mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(nil, nil)
+	mockRepo.EXPECT().UpdateGamesBatch(gomock.Any()).Return(repository.ErrUpdateGames)
+
+	err := logic.Poll(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, repository.ErrUpdateGames)
+}
+
+func TestLogic_PollJoinsSummaryFetchAndEmptyLinescoreErrors(t *testing.T) {
+	t.Run("summary request error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+		eventTime := time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC)
+		event := scheduleEvent("g1", eventTime.Format(time.RFC3339), "KC", "BAL", "7", "0")
+		setEventStatus(&event, "STATUS_IN_PROGRESS", "in", "In Progress", "2nd", "08:30", 2, false)
+		existing := repository.Game{ID: "g1", GameTime: eventTime, Quarter: "2", GameClock: "08:30"}
+
+		mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+		mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return([]repository.Game{existing}, nil)
+		mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(nil, nil)
+		mockRequester.EXPECT().GetGameSummary(gomock.Any(), "g1").Return(rest.SummaryResponse{}, errors.New("summary down"))
+
+		err := logic.Poll(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "summary down")
+	})
+
+	t.Run("summary has no linescores", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+		eventTime := time.Date(2026, time.October, 4, 17, 0, 0, 0, time.UTC)
+		event := scheduleEvent("g1", eventTime.Format(time.RFC3339), "KC", "BAL", "7", "0")
+		setEventStatus(&event, "STATUS_FINAL", "post", "Final", "Final", "0:00", 4, true)
+		existing := repository.Game{ID: "g1", GameTime: eventTime, Quarter: "F", GameClock: "Final"}
+
+		mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{event}}, nil)
+		mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return([]repository.Game{existing}, nil)
+		mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(quarterRows("g1", map[string][4]int{"BAL": {0, 0, 0, 0}, "KC": {0, 0, 0, 0}}), nil)
+		mockRequester.EXPECT().GetGameSummary(gomock.Any(), "g1").Return(rest.SummaryResponse{}, nil)
+
+		err := logic.Poll(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "contains no linescores")
+	})
+}
+
+func TestSummaryQuarterScores_IgnoresUnknownTeamsAndBlankValues(t *testing.T) {
+	summary := testSummaryResponse(t, `{"header":{"competitions":[{"competitors":[
+		{"homeAway":"home","team":{"abbreviation":"KC"},"linescores":[{"displayValue":"7"},{"displayValue":" "},{"displayValue":"bad"}]},
+		{"homeAway":"away","team":{"abbreviation":"TBD"},"linescores":[{"displayValue":"14"}]}
+	]}]}}`)
+	scores := summaryQuarterScores("g1", summary)
+	assert.Equal(t, []repository.GameQuarterScore{
+		{GameID: "g1", TeamID: "KC", Quarter: "1", Score: 7},
+		{GameID: "g1", TeamID: "KC", Quarter: "3", Score: 0},
+	}, scores)
+
+	assert.Empty(t, summaryQuarterScores("g1", rest.SummaryResponse{}))
+}
+
+func TestLogic_PollSkipsInvalidEventRows(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	logic, mockRepo, mockRequester := newPollLogic(t, ctrl)
+
+	// Event with no competitions is skipped by parseEvent; no DB writes occur.
+	bad := rest.Event{ID: "bad"}
+	mockRequester.EXPECT().GetScoreboardContext(gomock.Any()).Return(rest.ScoreboardResponse{Events: []rest.Event{bad}}, nil)
+	mockRepo.EXPECT().GetGames(gomock.Any(), gomock.Any()).Return(nil, nil)
+	mockRepo.EXPECT().GetGameTeamQuarterScore(gomock.Any(), gomock.Any()).Return(nil, nil)
+
+	require.NoError(t, logic.Poll(context.Background()))
+}

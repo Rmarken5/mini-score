@@ -18,6 +18,7 @@ type fakeController struct {
 	mu        sync.Mutex
 	syncCalls int
 	syncErr   error
+	syncErrs  []error
 	pollCalls int
 	pollErr   error
 	pollHook  func(context.Context)
@@ -29,6 +30,11 @@ func (f *fakeController) SyncScheduleContext(_ context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.syncCalls++
+	if len(f.syncErrs) > 0 {
+		err := f.syncErrs[0]
+		f.syncErrs = f.syncErrs[1:]
+		return err
+	}
 	return f.syncErr
 }
 
@@ -221,5 +227,82 @@ func TestScheduler_RunSupportsCanceledContext(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Run did not return after context cancellation")
+	}
+}
+
+func TestScheduler_RunContextRetriesAfterFailedInitialSync(t *testing.T) {
+	fake := &fakeController{syncErr: errors.New("schedule upstream down")}
+	s := New(zerolog.Nop(), fake)
+	s.pollInterval = time.Hour
+	s.scheduleSyncInterval = time.Hour
+	s.retryInitial = 5 * time.Millisecond
+	s.retryMax = 10 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.RunContext(ctx) }()
+
+	require.Eventually(t, func() bool {
+		syncCalls, _ := fake.counts()
+		return syncCalls >= 3
+	}, time.Second, 5*time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("RunContext did not return after context cancellation")
+	}
+}
+
+func TestScheduler_RunContextRunsPeriodicScheduleSync(t *testing.T) {
+	fake := &fakeController{}
+	s := New(zerolog.Nop(), fake)
+	s.pollInterval = time.Hour
+	s.scheduleSyncInterval = 5 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.RunContext(ctx) }()
+
+	require.Eventually(t, func() bool {
+		syncCalls, _ := fake.counts()
+		return syncCalls >= 3
+	}, time.Second, 5*time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("RunContext did not return after context cancellation")
+	}
+}
+
+func TestScheduler_RunContextRecoversAfterPeriodicSyncFailure(t *testing.T) {
+	fake := &fakeController{syncErrs: []error{errors.New("transient"), nil, nil, nil}}
+	s := New(zerolog.Nop(), fake)
+	s.pollInterval = time.Hour
+	s.scheduleSyncInterval = 5 * time.Millisecond
+	s.retryInitial = 5 * time.Millisecond
+	s.retryMax = 10 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.RunContext(ctx) }()
+
+	// One failed initial sync plus at least two successful periodic syncs.
+	require.Eventually(t, func() bool {
+		syncCalls, _ := fake.counts()
+		return syncCalls >= 3
+	}, time.Second, 5*time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("RunContext did not return after context cancellation")
 	}
 }

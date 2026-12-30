@@ -44,6 +44,11 @@ vuln: $(GOVULNCHECK)
 test:
 	$(GO) test ./...
 
+.PHONY: test-integration
+test-integration:
+	@if [ -z "$$TEST_DATABASE_URL" ]; then echo "TEST_DATABASE_URL must be set" >&2; exit 1; fi
+	TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(GO) test -count=1 ./...
+
 .PHONY: bench
 bench:
 	$(GO) test -run '^$$' -bench . -benchmem ./...
