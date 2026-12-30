@@ -3,6 +3,7 @@ package facade
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ var (
 )
 
 type fakeReader struct {
+	mu             sync.Mutex
 	games          []repository.Game
 	innings        []repository.InningScore
 	listGamesErr   error
@@ -29,6 +31,8 @@ type fakeReader struct {
 }
 
 func (f *fakeReader) ListGames(_ context.Context, start, end time.Time) ([]repository.Game, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.gamesCalled = true
 	f.gotStart = start
 	f.gotEnd = end
@@ -36,6 +40,8 @@ func (f *fakeReader) ListGames(_ context.Context, start, end time.Time) ([]repos
 }
 
 func (f *fakeReader) ListInnings(_ context.Context, start, end time.Time) ([]repository.InningScore, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.inningsCalled = true
 	f.gotStart = start
 	f.gotEnd = end

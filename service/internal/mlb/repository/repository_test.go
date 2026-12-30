@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -148,5 +149,40 @@ func TestUpsertGames_RollsBackOnErrors(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "inserting mlb inning scores")
 		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestBuildSQL_UniquePlaceholdersPerRow(t *testing.T) {
+	placeholderRE := regexp.MustCompile(`\$(\d+)`)
+
+	t.Run("games", func(t *testing.T) {
+		games := []Game{
+			{ID: "1", GameTime: time.Now(), AwayTeam: "AAA", HomeTeam: "BBB"},
+			{ID: "2", GameTime: time.Now(), AwayTeam: "CCC", HomeTeam: "DDD"},
+		}
+		query, args := buildGameUpsert(games)
+		assert.Len(t, args, len(games)*gameInsertColumns)
+		seen := map[string]struct{}{}
+		for _, match := range placeholderRE.FindAllStringSubmatch(query, -1) {
+			seen[match[1]] = struct{}{}
+		}
+		assert.Len(t, seen, len(args), "every parameter must use a unique placeholder")
+		assert.Contains(t, seen, "1")
+		assert.Contains(t, seen, "30")
+	})
+
+	t.Run("innings", func(t *testing.T) {
+		innings := []InningScore{
+			{GameID: "1", Half: "away", Inning: 1, Runs: 2},
+			{GameID: "1", Half: "home", Inning: 1, Runs: 3},
+		}
+		query, args := buildInningInsert(innings)
+		assert.Len(t, args, len(innings)*4)
+		seen := map[string]struct{}{}
+		for _, match := range placeholderRE.FindAllStringSubmatch(query, -1) {
+			seen[match[1]] = struct{}{}
+		}
+		assert.Len(t, seen, len(args))
+		assert.Contains(t, seen, "8")
 	})
 }

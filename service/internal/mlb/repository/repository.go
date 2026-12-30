@@ -133,12 +133,13 @@ func buildGameUpsert(games []Game) (string, []any) {
 		if i > 0 {
 			sb.WriteString(", ")
 		}
+		base := len(args)
 		sb.WriteByte('(')
 		for col := 0; col < gameInsertColumns; col++ {
 			if col > 0 {
 				sb.WriteString(", ")
 			}
-			fmt.Fprintf(&sb, "$%d", len(args)+1)
+			fmt.Fprintf(&sb, "$%d", base+col+1)
 		}
 		sb.WriteByte(')')
 		args = append(args,
@@ -190,7 +191,8 @@ func buildInningInsert(innings []InningScore) (string, []any) {
 		if i > 0 {
 			sb.WriteString(", ")
 		}
-		fmt.Fprintf(&sb, "($%d, $%d, $%d, $%d)", len(args)+1, len(args)+2, len(args)+3, len(args)+4)
+		base := len(args)
+		fmt.Fprintf(&sb, "($%d, $%d, $%d, $%d)", base+1, base+2, base+3, base+4)
 		args = append(args, inning.GameID, inning.Half, inning.Inning, inning.Runs)
 	}
 	sb.WriteString(` ON CONFLICT (game_id, half, inning) DO UPDATE SET

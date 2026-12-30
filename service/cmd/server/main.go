@@ -18,6 +18,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/rmarken5/mini-score/service/cmd/internal"
 	mlbfacade "github.com/rmarken5/mini-score/service/internal/mlb/facade"
+	"github.com/rmarken5/mini-score/service/internal/mlb/fetcher"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/migrations"
 	nflfacade "github.com/rmarken5/mini-score/service/internal/nfl/logic/rest"
 	"github.com/rmarken5/mini-score/service/internal/rest/http/handlers"
@@ -28,12 +29,13 @@ import (
 const (
 	defaultListenAddr = ":8080"
 
-	readHeaderTimeout = 10 * time.Second
-	readTimeout       = 15 * time.Second
-	writeTimeout      = 30 * time.Second
-	idleTimeout       = 60 * time.Second
-	shutdownTimeout   = 10 * time.Second
-	readinessTimeout  = 2 * time.Second
+	readHeaderTimeout      = 10 * time.Second
+	readTimeout            = 15 * time.Second
+	writeTimeout           = 30 * time.Second
+	idleTimeout            = 60 * time.Second
+	shutdownTimeout        = 10 * time.Second
+	readinessTimeout       = 2 * time.Second
+	mlbFallbackHTTPTimeout = 10 * time.Second
 )
 
 func init() {
@@ -60,7 +62,8 @@ func main() {
 		logger.Fatal().Err(err).Msg("failed to apply database migrations")
 	}
 	cancelMigrate()
-	mlbFacade := mlbfacade.NewScoreFacade(logger, db)
+	mlbFallback := fetcher.NewFetcher(&http.Client{Timeout: mlbFallbackHTTPTimeout})
+	mlbFacade := mlbfacade.NewScoreFacade(logger, db, mlbFallback)
 	nflFacade := nflfacade.NewScoreboardFacade(logger, db)
 
 	e := newRouter(logger, db, mlbFacade, nflFacade)

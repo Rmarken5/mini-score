@@ -3,16 +3,26 @@ package facade
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/rmarken5/mini-score/service/internal/mlb/fetcher"
+	"github.com/rmarken5/mini-score/service/internal/mlb/mapping"
 	"github.com/rmarken5/mini-score/service/internal/mlb/repository"
 	"github.com/rmarken5/mini-score/service/internal/mlb/writer"
 	"github.com/rmarken5/mini-score/service/internal/rest/user-agent"
 	"github.com/rs/zerolog"
+)
+
+const (
+	defaultFallbackCacheTTL      = 30 * time.Second
+	defaultFallbackCacheMaxItems = 64
+	fallbackCacheTTLEnvVar       = "MLB_FALLBACK_CACHE_TTL"
 )
 
 var easternLocation = func() *time.Location {
@@ -42,18 +52,38 @@ type (
 		ListInnings(ctx context.Context, start, end time.Time) ([]repository.InningScore, error)
 	}
 
+	// GameWriter persists fallback results fetched from the MLB API.
+	GameWriter interface {
+		UpsertGames(ctx context.Context, games []repository.Game, innings []repository.InningScore) error
+	}
+
+	// DateFetcher is the backup upstream used when a requested date has no
+	// rows in the database. It is satisfied by *fetcher.Fetcher.
+	DateFetcher interface {
+		FetchScoreDays(ctx context.Context, date time.Time) ([]fetcher.FetchScoreResponse, error)
+	}
+
 	ScoreFacadeImpl struct {
-		logger zerolog.Logger
-		reader GameReader
+		logger   zerolog.Logger
+		reader   GameReader
+		writer   GameWriter
+		fallback DateFetcher
+		cache    *fallbackCache
 	}
 )
 
-// NewScoreFacade builds the database-backed MLB scoreboard facade. The HTTP
-// service reads only stored games/innings and never calls the MLB API.
-func NewScoreFacade(logger zerolog.Logger, db *sqlx.DB) *ScoreFacadeImpl {
+// NewScoreFacade builds the database-backed MLB scoreboard facade. The
+// database is always read first; when a date has no stored games and upstream
+// is non-nil, the single date is fetched from the MLB API as a fallback and
+// persisted for subsequent requests.
+func NewScoreFacade(logger zerolog.Logger, db *sqlx.DB, upstream DateFetcher) *ScoreFacadeImpl {
+	repo := repository.New(db)
 	return &ScoreFacadeImpl{
-		logger: logger.With().Str("service", "mlbFacade").Logger(),
-		reader: repository.New(db),
+		logger:   logger.With().Str("service", "mlbFacade").Logger(),
+		reader:   repo,
+		writer:   repo,
+		fallback: upstream,
+		cache:    newFallbackCache(fallbackTTLFromEnv(), defaultFallbackCacheMaxItems),
 	}
 }
 
@@ -64,12 +94,34 @@ func newScoreFacadeWithReader(logger zerolog.Logger, reader GameReader) *ScoreFa
 	}
 }
 
+func newScoreFacadeWithFallback(logger zerolog.Logger, reader GameReader, writer GameWriter, upstream DateFetcher) *ScoreFacadeImpl {
+	return &ScoreFacadeImpl{
+		logger:   logger.With().Str("service", "mlbFacade").Logger(),
+		reader:   reader,
+		writer:   writer,
+		fallback: upstream,
+		cache:    newFallbackCache(defaultFallbackCacheTTL, defaultFallbackCacheMaxItems),
+	}
+}
+
+func fallbackTTLFromEnv() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(fallbackCacheTTLEnvVar))
+	if raw == "" {
+		return defaultFallbackCacheTTL
+	}
+	ttl, err := time.ParseDuration(raw)
+	if err != nil || ttl <= 0 {
+		return defaultFallbackCacheTTL
+	}
+	return ttl
+}
+
 func ProcessScores(facade ScoreFacade, ctx context.Context, date time.Time) (string, error) {
 	return facade.ProcessScores(ctx, date)
 }
 
 func (sf *ScoreFacadeImpl) ProcessScores(ctx context.Context, date time.Time) (string, error) {
-	scores, err := sf.scoresForDate(ctx, date)
+	scores, err := sf.loadScores(ctx, date)
 	if err != nil {
 		return "", err
 	}
@@ -87,15 +139,72 @@ func (sf *ScoreFacadeImpl) ProcessScores(ctx context.Context, date time.Time) (s
 }
 
 func (sf *ScoreFacadeImpl) ProcessScoresCompact(ctx context.Context, date time.Time) (string, error) {
-	scores, err := sf.scoresForDate(ctx, date)
+	scores, err := sf.loadScores(ctx, date)
 	if err != nil {
 		return "", err
 	}
 	return writer.WriteCompact(scores, date)
 }
 
+// loadScores reads the database first and falls back to the MLB API only when
+// the requested date has no stored games.
+func (sf *ScoreFacadeImpl) loadScores(ctx context.Context, date time.Time) ([]*fetcher.FetchScoreResponse, error) {
+	scores, err := sf.scoresForDate(ctx, date)
+	if err != nil {
+		return nil, err
+	}
+	if len(scores) > 0 || sf.fallback == nil || sf.cache == nil {
+		return scores, nil
+	}
+
+	key := fallbackDateKey(date)
+	fallbackScores, err := sf.cache.getOrLoad(ctx, key, func(loadCtx context.Context) ([]*fetcher.FetchScoreResponse, error) {
+		return sf.fetchFallback(loadCtx, date)
+	})
+	if err != nil {
+		sf.logger.Warn().Err(err).Str("date", key).Msg("MLB API fallback failed; returning empty scoreboard")
+		return nil, nil
+	}
+	return fallbackScores, nil
+}
+
+// fallbackDateKey uses the calendar date represented by date (the same fields
+// mlbDayWindow uses), avoiding a timezone shift for UTC-midnight inputs.
+func fallbackDateKey(date time.Time) string {
+	return date.Format("2006-01-02")
+}
+
+func (sf *ScoreFacadeImpl) fetchFallback(ctx context.Context, date time.Time) ([]*fetcher.FetchScoreResponse, error) {
+	responses, err := sf.fallback.FetchScoreDays(ctx, date)
+	if err != nil {
+		return nil, err
+	}
+
+	scores := make([]*fetcher.FetchScoreResponse, 0, len(responses))
+	games := make([]repository.Game, 0, len(responses))
+	innings := make([]repository.InningScore, 0, len(responses)*18)
+	for i := range responses {
+		response := responses[i]
+		scores = append(scores, &response)
+		game, gameInnings, ok := mapping.MapGame(response)
+		if !ok {
+			continue
+		}
+		games = append(games, game)
+		innings = append(innings, gameInnings...)
+	}
+
+	if sf.writer != nil && len(games) > 0 {
+		if err := sf.writer.UpsertGames(ctx, games, innings); err != nil {
+			sf.logger.Warn().Err(err).Str("date", fallbackDateKey(date)).Msg("unable to persist fallback MLB games")
+		}
+	}
+	return scores, nil
+}
+
 // scoresForDate loads the games whose start time falls on the Eastern calendar
-// day of date. Dates outside the worker's synced window simply yield no games.
+// day of date. Dates outside the worker's synced window yield no games unless
+// the upstream fallback is configured.
 func (sf *ScoreFacadeImpl) scoresForDate(ctx context.Context, date time.Time) ([]*fetcher.FetchScoreResponse, error) {
 	start, end := mlbDayWindow(date)
 	games, err := sf.reader.ListGames(ctx, start, end)
@@ -189,5 +298,116 @@ func scoreFromGame(game repository.Game, innings []repository.InningScore) *fetc
 				AMPM:     localStart.Format("PM"),
 			},
 		},
+	}
+}
+
+type (
+	fallbackCacheEntry struct {
+		scores    []*fetcher.FetchScoreResponse
+		fetchedAt time.Time
+	}
+
+	fallbackFlight struct {
+		done   chan struct{}
+		scores []*fetcher.FetchScoreResponse
+		err    error
+	}
+
+	fallbackCache struct {
+		mu       sync.Mutex
+		entries  map[string]fallbackCacheEntry
+		inflight map[string]*fallbackFlight
+		ttl      time.Duration
+		maxItems int
+		now      func() time.Time
+	}
+)
+
+func newFallbackCache(ttl time.Duration, maxItems int) *fallbackCache {
+	if ttl <= 0 {
+		ttl = defaultFallbackCacheTTL
+	}
+	if maxItems <= 0 {
+		maxItems = defaultFallbackCacheMaxItems
+	}
+	return &fallbackCache{
+		entries:  make(map[string]fallbackCacheEntry),
+		inflight: make(map[string]*fallbackFlight),
+		ttl:      ttl,
+		maxItems: maxItems,
+		now:      time.Now,
+	}
+}
+
+func (c *fallbackCache) currentTime() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+func (c *fallbackCache) getOrLoad(ctx context.Context, key string, load func(context.Context) ([]*fetcher.FetchScoreResponse, error)) ([]*fetcher.FetchScoreResponse, error) {
+	c.mu.Lock()
+	if entry, ok := c.entries[key]; ok && c.currentTime().Sub(entry.fetchedAt) < c.ttl {
+		scores := entry.scores
+		c.mu.Unlock()
+		return scores, nil
+	}
+	if flight, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-flight.done:
+			return flight.scores, flight.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &fallbackFlight{done: make(chan struct{})}
+	c.inflight[key] = flight
+	c.mu.Unlock()
+
+	scores, err := load(ctx)
+
+	c.mu.Lock()
+	if err == nil {
+		c.entries[key] = fallbackCacheEntry{scores: scores, fetchedAt: c.currentTime()}
+		c.evictLocked(key)
+	}
+	flight.scores, flight.err = scores, err
+	delete(c.inflight, key)
+	close(flight.done)
+	c.mu.Unlock()
+	return scores, err
+}
+
+func (c *fallbackCache) evictLocked(keepKey string) {
+	if len(c.entries) <= c.maxItems {
+		return
+	}
+	now := c.currentTime()
+	for key, entry := range c.entries {
+		if key == keepKey {
+			continue
+		}
+		if now.Sub(entry.fetchedAt) >= c.ttl {
+			delete(c.entries, key)
+		}
+	}
+	for len(c.entries) > c.maxItems {
+		oldestKey := ""
+		var oldest time.Time
+		for key, entry := range c.entries {
+			if key == keepKey {
+				continue
+			}
+			if oldestKey == "" || entry.fetchedAt.Before(oldest) {
+				oldestKey = key
+				oldest = entry.fetchedAt
+			}
+		}
+		if oldestKey == "" {
+			return
+		}
+		delete(c.entries, oldestKey)
 	}
 }
