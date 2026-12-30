@@ -15,6 +15,7 @@ import (
 	mlbfacade "github.com/rmarken5/mini-score/service/internal/mlb/facade"
 	nflfacade "github.com/rmarken5/mini-score/service/internal/nfl/logic/rest"
 	agent "github.com/rmarken5/mini-score/service/internal/rest/user-agent"
+	"github.com/rmarken5/mini-score/service/internal/scoreboard"
 )
 
 type fakeMLBFacade struct {
@@ -27,6 +28,11 @@ type fakeMLBFacade struct {
 	compactErr    error
 	compactCalled bool
 	compactGot    time.Time
+
+	board       scoreboard.Board
+	boardErr    error
+	boardCalled bool
+	boardGot    time.Time
 }
 
 func (f *fakeMLBFacade) ProcessScores(ctx context.Context, date time.Time) (string, error) {
@@ -41,17 +47,34 @@ func (f *fakeMLBFacade) ProcessScoresCompact(ctx context.Context, date time.Time
 	return f.compactScores, f.compactErr
 }
 
+func (f *fakeMLBFacade) Scoreboard(ctx context.Context, date time.Time) (scoreboard.Board, error) {
+	f.boardCalled = true
+	f.boardGot = date
+	return f.board, f.boardErr
+}
+
 type fakeNFLFacade struct {
 	scores nflfacade.Scores
 	err    error
 	called bool
 	got    time.Time
+
+	board       scoreboard.Board
+	boardErr    error
+	boardCalled bool
+	boardGot    time.Time
 }
 
 func (f *fakeNFLFacade) GetScoreboardForDate(date time.Time) (nflfacade.Scores, error) {
 	f.called = true
 	f.got = date
 	return f.scores, f.err
+}
+
+func (f *fakeNFLFacade) Scoreboard(ctx context.Context, date time.Time) (scoreboard.Board, error) {
+	f.boardCalled = true
+	f.boardGot = date
+	return f.board, f.boardErr
 }
 
 func newTestEcho(mlb mlbfacade.ScoreFacade, nfl nflfacade.ScoreboardFacade) *echo.Echo {
@@ -63,6 +86,7 @@ func newTestEcho(mlb mlbfacade.ScoreFacade, nfl nflfacade.ScoreboardFacade) *ech
 	e.GET("/mlb", s.PrintBaseballGames)
 	e.GET("/nfl/:date", s.PrintFootballGames)
 	e.GET("/nfl", s.PrintFootballGames)
+	addV1Routes(e, s)
 	return e
 }
 
@@ -211,6 +235,7 @@ func newTestEchoWithUA(mlb mlbfacade.ScoreFacade, nfl nflfacade.ScoreboardFacade
 	e.GET("/mlb", s.PrintBaseballGames)
 	e.GET("/nfl/:date", s.PrintFootballGames)
 	e.GET("/nfl", s.PrintFootballGames)
+	addV1Routes(e, s)
 	return e
 }
 

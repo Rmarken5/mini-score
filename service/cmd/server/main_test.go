@@ -15,6 +15,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/jmoiron/sqlx"
 	"github.com/labstack/echo/v4"
+	"github.com/rmarken5/mini-score/service/internal/scoreboard"
 	"github.com/rs/zerolog"
 )
 
@@ -29,6 +30,15 @@ func (f *routerMLBFacade) ProcessScores(ctx context.Context, date time.Time) (st
 
 func (f *routerMLBFacade) ProcessScoresCompact(ctx context.Context, date time.Time) (string, error) {
 	return f.scores, f.err
+}
+
+type routerMLBScoreboardFacade struct {
+	routerMLBFacade
+	board scoreboard.Board
+}
+
+func (f *routerMLBScoreboardFacade) Scoreboard(ctx context.Context, date time.Time) (scoreboard.Board, error) {
+	return f.board, nil
 }
 
 func TestListenAddr(t *testing.T) {
@@ -341,4 +351,121 @@ func TestRequestLoggerSkipsSuccessfulProbes(t *testing.T) {
 	if got := logBuf.String(); !strings.Contains(got, `"path":"/mlb/2025-03-04"`) {
 		t.Errorf("normal request log = %q, want path logged", got)
 	}
+}
+
+func TestRouterV1ScoreboardJSON(t *testing.T) {
+	date := time.Date(2026, time.December, 30, 0, 0, 0, 0, time.UTC)
+	board := scoreboard.NewBoard(date, scoreboard.LeagueMLB, []scoreboard.Game{{
+		ID:        "745123",
+		StartTime: time.Date(2026, time.December, 31, 1, 15, 0, 0, time.UTC),
+		Away:      scoreboard.Team{Abbr: "BAL", Score: 0},
+		Home:      scoreboard.Team{Abbr: "CIN", Score: 0},
+		Status:    scoreboard.StatusPre,
+		Detail:    "8:15 PM",
+	}})
+
+	t.Run("GET JSON with CORS headers", func(t *testing.T) {
+		e := newRouter(zerolog.New(io.Discard), nil, &routerMLBScoreboardFacade{board: board}, nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/mlb/2026-12-30", nil)
+		req.Header.Set(echo.HeaderOrigin, "https://expo.example")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+			t.Errorf("Content-Type = %q, want application/json; charset=utf-8", got)
+		}
+		if !strings.Contains(rec.Body.String(), `"league":"mlb"`) {
+			t.Errorf("body = %q, want league mlb", rec.Body.String())
+		}
+		if got := rec.Header().Get(echo.HeaderAccessControlAllowOrigin); got != "*" {
+			t.Errorf("Access-Control-Allow-Origin = %q, want *", got)
+		}
+		if got := rec.Header().Get(echo.HeaderAccessControlExposeHeaders); !strings.Contains(got, "ETag") {
+			t.Errorf("Access-Control-Expose-Headers = %q, want ETag", got)
+		}
+		if rec.Header().Get("ETag") == "" {
+			t.Error("missing ETag")
+		}
+		if rec.Header().Get("Cache-Control") == "" {
+			t.Error("missing Cache-Control")
+		}
+	})
+
+	t.Run("OPTIONS preflight", func(t *testing.T) {
+		e := newRouter(zerolog.New(io.Discard), nil, &routerMLBScoreboardFacade{board: board}, nil)
+		req := httptest.NewRequest(http.MethodOptions, "/v1/mlb", nil)
+		req.Header.Set(echo.HeaderOrigin, "https://expo.example")
+		req.Header.Set(echo.HeaderAccessControlRequestMethod, http.MethodGet)
+		req.Header.Set(echo.HeaderAccessControlRequestHeaders, "if-none-match")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusNoContent, rec.Body.String())
+		}
+		if got := rec.Header().Get(echo.HeaderAccessControlAllowOrigin); got != "*" {
+			t.Errorf("Access-Control-Allow-Origin = %q, want *", got)
+		}
+		if got := rec.Header().Get(echo.HeaderAccessControlAllowMethods); !strings.Contains(got, "GET") {
+			t.Errorf("Access-Control-Allow-Methods = %q, want GET", got)
+		}
+		if got := strings.ToLower(rec.Header().Get(echo.HeaderAccessControlAllowHeaders)); !strings.Contains(got, "if-none-match") {
+			t.Errorf("Access-Control-Allow-Headers = %q, want if-none-match", got)
+		}
+		if got := rec.Header().Get(echo.HeaderAccessControlMaxAge); got != "86400" {
+			t.Errorf("Access-Control-Max-Age = %q, want 86400", got)
+		}
+	})
+
+	t.Run("501 when facade lacks structured method", func(t *testing.T) {
+		e := newRouter(zerolog.New(io.Discard), nil, &routerMLBFacade{scores: "ok"}, nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/mlb/2026-12-30", nil))
+		if rec.Code != http.StatusNotImplemented {
+			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusNotImplemented, rec.Body.String())
+		}
+	})
+
+	t.Run("gzip middleware applies to large v1 response", func(t *testing.T) {
+		longDetail := strings.Repeat("Delayed ", 40)
+		largeGames := make([]scoreboard.Game, 0, 4)
+		for i := 0; i < 4; i++ {
+			largeGames = append(largeGames, scoreboard.Game{
+				ID:        strings.Repeat("9", 20),
+				StartTime: time.Date(2026, time.December, 31, 1, 15, 0, 0, time.UTC),
+				Away:      scoreboard.Team{Abbr: "BAL", Score: 3},
+				Home:      scoreboard.Team{Abbr: "CIN", Score: 4},
+				Status:    scoreboard.StatusDelayed,
+				Detail:    longDetail,
+			})
+		}
+		largeBoard := scoreboard.NewBoard(date, scoreboard.LeagueMLB, largeGames)
+		e := newRouter(zerolog.New(io.Discard), nil, &routerMLBScoreboardFacade{board: largeBoard}, nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/mlb/2026-12-30", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+			t.Fatalf("Content-Encoding = %q, want gzip", got)
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("gzip.NewReader() error = %v", err)
+		}
+		defer func() { _ = zr.Close() }()
+		decoded, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatalf("reading gzip body: %v", err)
+		}
+		if !strings.Contains(string(decoded), `"league":"mlb"`) {
+			t.Errorf("decoded body missing league: %s", decoded)
+		}
+	})
 }
