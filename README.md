@@ -79,6 +79,7 @@ make tools      # install pinned golangci-lint and govulncheck into ./bin
 make check      # gofmt, go vet, golangci-lint, and unit tests
 make vuln       # govulncheck against the Go vulnerability database
 make test       # run unit tests
+make test-integration  # run unit + PostgreSQL integration tests (needs TEST_DATABASE_URL)
 make bench      # run Go benchmarks with allocation stats
 ```
 

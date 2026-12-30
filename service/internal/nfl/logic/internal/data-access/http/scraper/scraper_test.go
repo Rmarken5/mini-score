@@ -246,3 +246,136 @@ func TestScraperReturnsParseErrorAsUpstreamError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unable to find weeks")
 }
+
+func TestParseScheduleResponse(t *testing.T) {
+	body := `{"content":{"defaults":{"year":2026},"calendar":[
+		{"value":"2","label":"Regular Season","entries":[
+			{"value":"1","label":"Week 1","alternateLabel":"Kickoff Week","startDate":"2026-09-10T00:00Z","endDate":"2026-09-15T00:00Z"},
+			{"value":"bad","label":"Ignored","startDate":"2026-09-10T00:00Z","endDate":"2026-09-15T00:00Z"}
+		]},
+		{"value":"4","label":"Off Season","entries":[
+			{"value":"1","label":"Off","startDate":"2026-02-01T00:00Z","endDate":"2026-02-02T00:00Z"}
+		]},
+		{"value":"not-a-number","entries":[]}
+	]}}`
+
+	weeks, err := parseScheduleResponse([]byte(body))
+	require.NoError(t, err)
+	require.Len(t, weeks, 1)
+	week := weeks[0]
+	assert.Equal(t, "Kickoff Week", week.Text)
+	assert.Equal(t, "Week 1", week.Label)
+	assert.Equal(t, 2026, week.Year)
+	assert.Equal(t, 1, week.WeekNumber)
+	assert.Equal(t, RegSeason, week.SeasonType)
+	assert.Equal(t, "/nfl/schedule/_/week/1/year/2026/seasontype/2", week.URL)
+	assert.Equal(t, "2026-09-10T00:00:00Z", week.StartDate.UTC().Format("2006-01-02T15:04:05Z"))
+}
+
+func TestParseScheduleResponse_DefaultsYearAndLabel(t *testing.T) {
+	body := `{"content":{"calendar":[{"value":"3","entries":[
+		{"value":"1","label":"Wild Card","startDate":"2026-01-10T00:00Z","endDate":"2026-01-12T00:00Z"}
+	]}]}}`
+	weeks, err := parseScheduleResponse([]byte(body))
+	require.NoError(t, err)
+	require.Len(t, weeks, 1)
+	assert.Equal(t, "Wild Card", weeks[0].Text)
+	assert.NotZero(t, weeks[0].Year)
+}
+
+func TestParseScheduleResponse_Errors(t *testing.T) {
+	t.Run("invalid json", func(t *testing.T) {
+		_, err := parseScheduleResponse([]byte(`{`))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unable to unmarshal")
+	})
+	t.Run("no weeks", func(t *testing.T) {
+		_, err := parseScheduleResponse([]byte(`{"content":{"calendar":[{"value":"4","entries":[]}]}}`))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unable to find weeks")
+	})
+	t.Run("invalid start date", func(t *testing.T) {
+		body := `{"content":{"calendar":[{"value":"2","entries":[{"value":"1","label":"Week 1","startDate":"nope","endDate":"2026-09-15T00:00Z"}]}]}}`
+		_, err := parseScheduleResponse([]byte(body))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unable to parse date")
+	})
+	t.Run("invalid end date", func(t *testing.T) {
+		body := `{"content":{"calendar":[{"value":"2","entries":[{"value":"1","label":"Week 1","startDate":"2026-09-10T00:00Z","endDate":"nope"}]}]}}`
+		_, err := parseScheduleResponse([]byte(body))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unable to parse date")
+	})
+}
+
+func TestParseWeekGamesResponse(t *testing.T) {
+	body := `{"content":{"schedule":{
+		"2026-09-10":{"games":[
+			{"id":"401","date":"2026-09-10T00:20Z","status":{"type":{"completed":true}},"competitions":[{"competitors":[
+				{"id":"1","homeAway":"home","score":"24","winner":true,"team":{"id":"21","abbreviation":"PHI","displayName":"Philadelphia Eagles","shortDisplayName":"Eagles","name":"Eagles","shortName":"PHI","location":"Philadelphia"}},
+				{"id":"2","homeAway":"away","score":"17","team":{"id":"6","abbreviation":"DAL","displayName":"Dallas Cowboys","shortDisplayName":"Cowboys","name":"Cowboys","shortName":"DAL","location":"Dallas"}}
+			]}]},
+			{"id":"402","date":"2026-09-10T20:00Z","status":{"type":{"completed":false}},"competitions":[]}
+		]},
+		"2026-09-11":{"games":[{"id":"403","competitions":[]}]}
+	}}}`
+
+	games, err := parseWeekGamesResponse([]byte(body))
+	require.NoError(t, err)
+	require.Len(t, games, 1, "days with only empty competitions should be omitted")
+	dayGames := games["2026-09-10"]
+	require.Len(t, dayGames, 1)
+	game := dayGames[0]
+	assert.Equal(t, "401", game.ID)
+	assert.Equal(t, "2026-09-10T00:20Z", game.Date)
+	assert.True(t, game.Completed)
+	require.Len(t, game.Competitors, 2)
+	assert.Equal(t, "PHI", game.Competitors[0].Abbrev)
+	assert.True(t, game.Competitors[0].IsHome)
+	assert.Equal(t, "DAL", game.Competitors[1].Abbrev)
+	assert.False(t, game.Competitors[1].IsHome)
+	require.Len(t, game.Teams, 2)
+	assert.Equal(t, "Eagles", game.Teams[0].ShortDisplayName)
+	assert.Equal(t, "Dallas", game.Teams[1].Location)
+}
+
+func TestParseWeekGamesResponse_InvalidJSON(t *testing.T) {
+	_, err := parseWeekGamesResponse([]byte(`not json`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unable to unmarshal week schedule")
+}
+
+func TestFetchGamesForWeekContext_SendsWeekQueryAndParses(t *testing.T) {
+	var gotURL string
+	body := `{"content":{"schedule":{"2026-09-10":{"games":[
+		{"id":"401","date":"2026-09-10T00:20Z","status":{"type":{"completed":false}},"competitions":[{"competitors":[
+			{"id":"1","homeAway":"home","team":{"abbreviation":"PHI"}},
+			{"id":"2","homeAway":"away","team":{"abbreviation":"DAL"}}
+		]}]}
+	]}}}}`
+	client := &http.Client{Transport: scraperRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotURL = r.URL.String()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})}
+	s := New(client)
+	games, err := s.FetchGamesForWeekContext(context.Background(), Week{WeekNumber: 2, Year: 2026, SeasonType: RegSeason})
+	require.NoError(t, err)
+	require.Len(t, games["2026-09-10"], 1)
+	assert.Contains(t, gotURL, "week=2")
+	assert.Contains(t, gotURL, "year=2026")
+	assert.Contains(t, gotURL, "seasontype=2")
+	assert.Contains(t, gotURL, "cdn.espn.com/core/nfl/schedule")
+}
+
+func TestFindWeeksFromBytes_LegacyRegexHelper(t *testing.T) {
+	weeks, err := findWeeksFromBytes([]byte(`prefix "weeks": [{"weekNumber":1,"label":"Week 1","seasonType":2}] suffix`))
+	require.NoError(t, err)
+	require.Len(t, weeks, 1)
+	assert.Equal(t, "Week 1", weeks[0].Label)
+
+	_, err = findWeeksFromBytes([]byte(`no weeks here`))
+	require.Error(t, err)
+}

@@ -26,6 +26,8 @@ type (
 		pollInterval         time.Duration
 		now                  func() time.Time
 		scheduleSyncInterval time.Duration
+		retryInitial         time.Duration
+		retryMax             time.Duration
 	}
 )
 
@@ -35,6 +37,8 @@ func New(logger zerolog.Logger, ctrl controller.Controller) *Scheduler {
 		controller:   ctrl,
 		pollInterval: PollIntervalFromEnv(),
 		now:          time.Now,
+		retryInitial: scheduleRetryInitial,
+		retryMax:     scheduleRetryMax,
 	}
 }
 
@@ -99,7 +103,7 @@ func (s *Scheduler) RunContext(ctx context.Context) error {
 			return nil
 		}
 		logger.Error().Err(err).Msg("error syncing schedule")
-		retryBackoff = scheduleRetryInitial
+		retryBackoff = s.initialRetry()
 		nextSync = s.currentTime().Add(retryBackoff)
 	} else {
 		nextSync = s.nextScheduleSyncAt(s.currentTime())
@@ -129,11 +133,11 @@ func (s *Scheduler) RunContext(ctx context.Context) error {
 				}
 				logger.Error().Err(err).Msg("error syncing schedule")
 				if retryBackoff <= 0 {
-					retryBackoff = scheduleRetryInitial
+					retryBackoff = s.initialRetry()
 				} else {
 					retryBackoff *= 2
-					if retryBackoff > scheduleRetryMax {
-						retryBackoff = scheduleRetryMax
+					if retryBackoff > s.maxRetry() {
+						retryBackoff = s.maxRetry()
 					}
 				}
 				nextSync = s.currentTime().Add(retryBackoff)
@@ -148,6 +152,20 @@ func (s *Scheduler) RunContext(ctx context.Context) error {
 
 func (s *Scheduler) syncSchedule(ctx context.Context) error {
 	return s.controller.SyncScheduleContext(ctx)
+}
+
+func (s *Scheduler) initialRetry() time.Duration {
+	if s.retryInitial > 0 {
+		return s.retryInitial
+	}
+	return scheduleRetryInitial
+}
+
+func (s *Scheduler) maxRetry() time.Duration {
+	if s.retryMax > 0 {
+		return s.retryMax
+	}
+	return scheduleRetryMax
 }
 
 func (s *Scheduler) nextScheduleSyncAt(now time.Time) time.Time {
