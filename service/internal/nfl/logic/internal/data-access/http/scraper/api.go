@@ -1,337 +1,201 @@
 package scraper
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"regexp"
 	"sort"
-	"strconv"
-	"time"
+	"strings"
 )
 
-const (
-	cdnScheduleURL = "https://cdn.espn.com/core/nfl/schedule?xhr=1"
-	cdnGameURL     = "https://cdn.espn.com/core/nfl/game?xhr=1&gameId="
+//go:generate mockgen -destination scraper_mock.go -package scraper . ScheduleScraper
+var _ ScheduleScraper = &Scraper{}
+
+type (
+	ScheduleScraper interface {
+		FetchSchedule() (BySeasonType, error)
+		FetchScheduleContext(ctx context.Context) (BySeasonType, error)
+		FetchGamesForWeeks(weeks []Week) (Games, error)
+		FetchGamesForWeeksContext(ctx context.Context, weeks []Week) (Games, error)
+		FetchGamesForWeek(week Week) (Games, error)
+		FetchGamesForWeekContext(ctx context.Context, week Week) (Games, error)
+		FetchGameInfo(gameID string) (GameInfo, error)
+		FetchGameInfoContext(ctx context.Context, gameID string) (GameInfo, error)
+	}
+	Scraper struct {
+		httpClient *http.Client
+	}
 )
 
-func doGet(client *http.Client, url string) ([]byte, error) {
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * time.Second)
-		}
-		bytes, retry, err := doGetOnce(client, url)
-		if err == nil {
-			return bytes, nil
-		}
-		lastErr = err
-		if !retry {
-			return nil, err
-		}
+func New(httpClient *http.Client) *Scraper {
+	return &Scraper{
+		httpClient: httpClient,
 	}
-	return nil, lastErr
 }
 
-func doGetOnce(client *http.Client, url string) ([]byte, bool, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, false, fmt.Errorf("unable to create request for %s: %w", url, err)
-	}
-
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, true, fmt.Errorf("unable to make request for %s: %w", url, err)
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	bytes, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, true, fmt.Errorf("unable to read bytes from request %s: %w", url, err)
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, true, fmt.Errorf("unexpected status code %d from %s", res.StatusCode, url)
-	}
-	return bytes, false, nil
+func (s *Scraper) FetchSchedule() (BySeasonType, error) {
+	return s.FetchScheduleContext(context.Background())
 }
 
-func (s *Scraper) fetchSchedule() (BySeasonType, error) {
-	bytes, err := doGet(s.httpClient, cdnScheduleURL)
-	if err != nil {
-		return nil, err
-	}
-	return parseScheduleResponse(bytes)
+func (s *Scraper) FetchScheduleContext(ctx context.Context) (BySeasonType, error) {
+	return s.fetchSchedule(ctx)
 }
 
-func (s *Scraper) fetchGamesForWeek(week Week) (Games, error) {
-	url := fmt.Sprintf("%s&week=%d&year=%d&seasontype=%d", cdnScheduleURL, week.WeekNumber, week.Year, week.SeasonType)
-	bytes, err := doGet(s.httpClient, url)
-	if err != nil {
-		return nil, err
-	}
-	return parseWeekGamesResponse(bytes)
+func (s *Scraper) FetchGamesForWeeks(weeks []Week) (Games, error) {
+	return s.FetchGamesForWeeksContext(context.Background(), weeks)
 }
 
-func (s *Scraper) fetchGameInfo(gameID string) (GameInfo, error) {
-	bytes, err := doGet(s.httpClient, cdnGameURL+gameID)
-	if err != nil {
-		return GameInfo{}, err
-	}
-	return parseGameInfoResponse(bytes)
-}
-
-type cdnScheduleResponse struct {
-	Content struct {
-		Defaults struct {
-			Year int `json:"year"`
-		} `json:"defaults"`
-		Calendar []struct {
-			Value   string `json:"value"`
-			Label   string `json:"label"`
-			Entries []struct {
-				Value          string `json:"value"`
-				Label          string `json:"label"`
-				AlternateLabel string `json:"alternateLabel"`
-				StartDate      string `json:"startDate"`
-				EndDate        string `json:"endDate"`
-			} `json:"entries"`
-		} `json:"calendar"`
-	} `json:"content"`
-}
-
-func parseScheduleResponse(bytes []byte) (BySeasonType, error) {
-	var resp cdnScheduleResponse
-	if err := json.Unmarshal(bytes, &resp); err != nil {
-		return nil, fmt.Errorf("unable to unmarshal schedule response: %w", err)
-	}
-
-	year := resp.Content.Defaults.Year
-	if year == 0 {
-		year = time.Now().Year()
-	}
-
-	weeks := make(BySeasonType, 0)
-	for _, cal := range resp.Content.Calendar {
-		seasonType, err := strconv.Atoi(cal.Value)
-		if err != nil {
-			continue
-		}
-		if SeasonType(seasonType) == 4 { // Off Season has no weeks
-			continue
-		}
-		for _, entry := range cal.Entries {
-			weekNumber, err := strconv.Atoi(entry.Value)
-			if err != nil {
-				continue
-			}
-			start, err := parseESPNDate(entry.StartDate)
-			if err != nil {
-				return nil, err
-			}
-			end, err := parseESPNDate(entry.EndDate)
-			if err != nil {
-				return nil, err
-			}
-			text := entry.AlternateLabel
-			if text == "" {
-				text = entry.Label
-			}
-			weeks = append(weeks, Week{
-				Text:       text,
-				Label:      entry.Label,
-				StartDate:  CustomTime{Time: start},
-				EndDate:    CustomTime{Time: end},
-				SeasonType: SeasonType(seasonType),
-				WeekNumber: weekNumber,
-				Year:       year,
-				URL:        fmt.Sprintf("/nfl/schedule/_/week/%d/year/%d/seasontype/%d", weekNumber, year, seasonType),
-			})
-		}
-	}
-
-	if len(weeks) == 0 {
-		return nil, fmt.Errorf("unable to find weeks in schedule")
-	}
-
-	sort.Sort(weeks)
-	return weeks, nil
-}
-
-func parseESPNDate(value string) (time.Time, error) {
-	t, err := time.Parse(customTimeLayout, value)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("unable to parse date %q: %w", value, err)
-	}
-	return t.UTC(), nil
-}
-
-type cdnWeekScheduleResponse struct {
-	Content struct {
-		Schedule map[string]struct {
-			Games []struct {
-				ID     string `json:"id"`
-				Date   string `json:"date"`
-				Status struct {
-					Type struct {
-						Completed bool `json:"completed"`
-					} `json:"type"`
-				} `json:"status"`
-				Competitions []struct {
-					Competitors []struct {
-						ID       string `json:"id"`
-						HomeAway string `json:"homeAway"`
-						Score    string `json:"score"`
-						Winner   bool   `json:"winner"`
-						Team     struct {
-							ID               string `json:"id"`
-							Abbreviation     string `json:"abbreviation"`
-							DisplayName      string `json:"displayName"`
-							ShortDisplayName string `json:"shortDisplayName"`
-							Name             string `json:"name"`
-							ShortName        string `json:"shortName"`
-							Location         string `json:"location"`
-						} `json:"team"`
-					} `json:"competitors"`
-				} `json:"competitions"`
-			} `json:"games"`
-		} `json:"schedule"`
-	} `json:"content"`
-}
-
-func parseWeekGamesResponse(bytes []byte) (Games, error) {
-	var resp cdnWeekScheduleResponse
-	if err := json.Unmarshal(bytes, &resp); err != nil {
-		return nil, fmt.Errorf("unable to unmarshal week schedule response: %w", err)
-	}
-
+func (s *Scraper) FetchGamesForWeeksContext(ctx context.Context, weeks []Week) (Games, error) {
 	games := Games{}
-	for dateKey, day := range resp.Content.Schedule {
-		dayGames := make([]Game, 0, len(day.Games))
-		for _, g := range day.Games {
-			if len(g.Competitions) == 0 {
-				continue
-			}
-			game := Game{
-				ID:        g.ID,
-				Date:      g.Date,
-				Completed: g.Status.Type.Completed,
-			}
-			for _, c := range g.Competitions[0].Competitors {
-				isHome := c.HomeAway == "home"
-				game.Competitors = append(game.Competitors, Competitor{
-					ID:               c.ID,
-					Abbrev:           c.Team.Abbreviation,
-					DisplayName:      c.Team.DisplayName,
-					ShortDisplayName: c.Team.ShortDisplayName,
-					Name:             c.Team.Name,
-					ShortName:        c.Team.ShortName,
-					Location:         c.Team.Location,
-					IsHome:           isHome,
-				})
-				game.Teams = append(game.Teams, NFLTeam{
-					ID:               c.ID,
-					Abbrev:           c.Team.Abbreviation,
-					DisplayName:      c.Team.DisplayName,
-					ShortDisplayName: c.Team.ShortDisplayName,
-					Name:             c.Team.Name,
-					ShortName:        c.Team.ShortName,
-					Location:         c.Team.Location,
-					IsHome:           isHome,
-				})
-			}
-			dayGames = append(dayGames, game)
+
+	for _, week := range weeks {
+		gamesOfWeek, err := s.FetchGamesForWeekContext(ctx, week)
+		if err != nil {
+			return nil, fmt.Errorf("unable to fetch games for week %+v: %w", week, err)
 		}
-		if len(dayGames) > 0 {
-			games[dateKey] = dayGames
+		for k, v := range gamesOfWeek {
+			games[k] = v
 		}
 	}
+
 	return games, nil
 }
 
-type cdnGameResponse struct {
-	GameID          int `json:"gameId"`
-	GamepackageJSON struct {
-		Header struct {
-			ID     string `json:"id"`
-			Season struct {
-				Year int `json:"year"`
-				Type int `json:"type"`
-			} `json:"season"`
-			Competitions []struct {
-				Status struct {
-					Type struct {
-						Description string `json:"description"`
-						Detail      string `json:"detail"`
-						ShortDetail string `json:"shortDetail"`
-						ID          string `json:"id"`
-						State       string `json:"state"`
-						Completed   bool   `json:"completed"`
-					} `json:"type"`
-				} `json:"status"`
-				Competitors []struct {
-					HomeAway string `json:"homeAway"`
-					Score    string `json:"score"`
-					Winner   bool   `json:"winner"`
-					Team     struct {
-						Abbreviation     string `json:"abbreviation"`
-						DisplayName      string `json:"displayName"`
-						ShortDisplayName string `json:"shortDisplayName"`
-					} `json:"team"`
-					Linescores []struct {
-						DisplayValue string `json:"displayValue"`
-					} `json:"linescores"`
-				} `json:"competitors"`
-			} `json:"competitions"`
-		} `json:"header"`
-	} `json:"gamepackageJSON"`
+func (s *Scraper) FetchGamesForWeek(week Week) (Games, error) {
+	return s.FetchGamesForWeekContext(context.Background(), week)
 }
 
-func parseGameInfoResponse(bytes []byte) (GameInfo, error) {
-	var resp cdnGameResponse
-	if err := json.Unmarshal(bytes, &resp); err != nil {
-		return GameInfo{}, fmt.Errorf("unable to unmarshal game response: %w", err)
+func (s *Scraper) FetchGamesForWeekContext(ctx context.Context, week Week) (Games, error) {
+	return s.fetchGamesForWeek(ctx, week)
+}
+
+func (s *Scraper) FetchGameInfo(gameID string) (GameInfo, error) {
+	return s.FetchGameInfoContext(context.Background(), gameID)
+}
+
+func (s *Scraper) FetchGameInfoContext(ctx context.Context, gameID string) (GameInfo, error) {
+	return s.fetchGameInfo(ctx, gameID)
+}
+
+func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
+	weekArrayRegExp := `"weeks":\s*(\[.*?\])`
+	flatString := strings.Join(strings.Split(string(bytes), "\n"), "")
+	regex, err := regexp.Compile(weekArrayRegExp)
+	if err != nil {
+		return nil, fmt.Errorf("unable to compile regex %s: %w", weekArrayRegExp, err)
 	}
 
-	header := resp.GamepackageJSON.Header
-	if len(header.Competitions) == 0 {
-		return GameInfo{}, fmt.Errorf("no competitions found for game")
+	var weeks BySeasonType
+	matches := regex.FindAllStringSubmatch(flatString, -1)
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("unable to find weeks in schedule")
 	}
-	comp := header.Competitions[0]
-	statusType := comp.Status.Type
-	det := statusType.ShortDetail
-	if det == "" {
-		det = statusType.Detail
-	}
-	gameID := header.ID
-	if gameID == "" && resp.GameID != 0 {
-		gameID = strconv.Itoa(resp.GameID)
-	}
-
-	info := GameInfo{
-		GameID:     gameID,
-		SeasonType: header.Season.Type,
-		Status: Status{
-			Desc:  statusType.Description,
-			Det:   det,
-			ID:    statusType.ID,
-			State: statusType.State,
-		},
-		StatusState: statusType.State,
-	}
-	for _, c := range comp.Competitors {
-		linescores := make([]Linescores, 0, len(c.Linescores))
-		for _, l := range c.Linescores {
-			linescores = append(linescores, Linescores{DisplayValue: l.DisplayValue})
+	match := matches[len(matches)-1]
+	if len(match) > 1 {
+		err = json.Unmarshal([]byte(match[1]), &weeks)
+		if err != nil {
+			return nil, fmt.Errorf("unable to unmarshal string %s: %w", match[1], err)
 		}
-		info.Tms = append(info.Tms, Tms{
-			Abbrev:           c.Team.Abbreviation,
-			DisplayName:      c.Team.DisplayName,
-			ShortDisplayName: c.Team.ShortDisplayName,
-			IsHome:           c.HomeAway == "home",
-			Linescores:       linescores,
-			Score:            c.Score,
-			Winner:           c.Winner,
-		})
 	}
-	return info, nil
+
+	if len(weeks) > 27 {
+		weeks = weeks[len(weeks)-27:]
+	}
+	sort.Sort(weeks)
+
+	return weeks, nil
+}
+
+func findGamesFromBytes(bArr []byte) (Games, error) {
+	flatString := strings.Join(strings.Split(string(bArr), "\n"), "")
+	jsonStr := jsonStringFirstIndex(`"events":`, flatString)
+	if jsonStr == "" {
+		return nil, fmt.Errorf(`unable to find JSON object for "events": in response`)
+	}
+
+	var games Games
+	err := json.Unmarshal([]byte(jsonStr), &games)
+	if err != nil {
+		return nil, fmt.Errorf("unable to unmarshal string %s: %w", jsonStr, err)
+	}
+
+	return games, nil
+}
+
+func findGameInfoFromBytes(bArr []byte) (GameInfo, error) {
+	flatString := strings.Join(strings.Split(string(bArr), "\n"), "")
+	jsonStr := jsonStringLastIndex(`"gmStrp":`, flatString)
+	if jsonStr == "" {
+		return GameInfo{}, fmt.Errorf(`unable to find JSON object for "gmStrp": in response`)
+	}
+
+	var gameInfo GameInfo
+	err := json.Unmarshal([]byte(jsonStr), &gameInfo)
+	if err != nil {
+		return GameInfo{}, fmt.Errorf("unable to unmarshal string %s: %w", jsonStr, err)
+	}
+
+	return gameInfo, nil
+}
+
+func jsonStringFirstIndex(word, html string) string {
+	idx := strings.Index(html, word)
+	if idx == -1 {
+		return ""
+	}
+	return extractJSONObject(html[idx+len(word):])
+}
+
+func jsonStringLastIndex(word, html string) string {
+	idx := strings.LastIndex(html, word)
+	if idx == -1 {
+		return ""
+	}
+	return extractJSONObject(html[idx+len(word):])
+}
+
+// extractJSONObject returns the first balanced {...} object found in str,
+// skipping any whitespace or other characters before the opening brace.
+// Braces inside JSON string literals (including escaped quotes) are ignored.
+// It returns an empty string if no complete balanced object is present.
+func extractJSONObject(str string) string {
+	start := strings.IndexByte(str, '{')
+	if start == -1 {
+		return ""
+	}
+
+	depth := 0
+	inString := false
+	escaped := false
+
+	for i := start; i < len(str); i++ {
+		c := str[i]
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+			continue
+		}
+
+		switch c {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return str[start : i+1]
+			}
+		}
+	}
+
+	return ""
 }

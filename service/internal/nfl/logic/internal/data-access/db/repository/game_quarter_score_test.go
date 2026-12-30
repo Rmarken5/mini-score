@@ -109,3 +109,46 @@ func TestGameQuarterScoreDAOImpl_UpdateQuarterScore(t *testing.T) {
 		})
 	}
 }
+
+func TestGameQuarterScoreDAOImpl_UpsertQuarterScores(t *testing.T) {
+	scores := []GameQuarterScore{
+		{GameID: "g1", TeamID: "PIT", Quarter: "1", Score: 7},
+		{GameID: "g1", TeamID: "SF", Quarter: "2", Score: 3},
+	}
+	expectedSQL := "INSERT INTO game_quarter_score (game_id, team_id, quarter, score) VALUES ($1, (SELECT id FROM team WHERE abbreviation = $2), $3, $4), ($5, (SELECT id FROM team WHERE abbreviation = $6), $7, $8) ON CONFLICT (game_id, team_id, quarter) DO UPDATE SET score = EXCLUDED.score, updated_at = NOW() WHERE game_quarter_score.score IS DISTINCT FROM EXCLUDED.score"
+
+	t.Run("successful upsert", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		mock.ExpectExec(regexp.QuoteMeta(expectedSQL)).
+			WithArgs("g1", "PIT", "1", 7, "g1", "SF", "2", 3).
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		dao := &GameQuarterScoreDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		require.NoError(t, dao.UpsertQuarterScores(scores))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns wrapped error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		mock.ExpectExec(regexp.QuoteMeta(expectedSQL)).WillReturnError(sql.ErrConnDone)
+		dao := &GameQuarterScoreDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		err = dao.UpsertQuarterScores(scores)
+		assert.ErrorIs(t, err, ErrInsertQuarterScore)
+		assert.ErrorIs(t, err, sql.ErrConnDone)
+	})
+
+	t.Run("empty is a no-op", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		dao := &GameQuarterScoreDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		require.NoError(t, dao.UpsertQuarterScores(nil))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}

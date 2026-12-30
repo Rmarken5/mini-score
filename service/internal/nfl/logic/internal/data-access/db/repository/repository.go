@@ -22,6 +22,7 @@ type (
 		UpdateQuarterGameClock(gameID string, quarter string, gameClock string) error
 		UpdateGameTime(gameID string, gameClock time.Time) error
 		UpdateGameClock(gameID string, gameClock string) error
+		UpdateGamesBatch(games []Game) error
 
 		GetGameTeamQuarterScore(start time.Time, end *time.Time) ([]GameTeamQuarterScore, error)
 	}
@@ -30,6 +31,7 @@ type (
 		GetQuarterScoreBy(gameID string, teamAbv string, quarter string) (GameQuarterScore, error)
 		InsertQuarterScore(quarterScore GameQuarterScore) error
 		UpdateQuarterScore(score int, gameID string, teamAbv string, quarter string) error
+		UpsertQuarterScores(scores []GameQuarterScore) error
 	}
 
 	Repository interface {

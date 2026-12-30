@@ -136,3 +136,38 @@ func TestDSTOffsets(t *testing.T) {
 		t.Fatalf("fall window duration = %s, want %s", got, want)
 	}
 }
+
+func TestNextEasternMidnight(t *testing.T) {
+	testCases := map[string]struct {
+		input time.Time
+		want  time.Time
+	}{
+		"afternoon before spring forward": {
+			input: time.Date(2025, time.March, 8, 12, 0, 0, 0, time.UTC),
+			// Midnight on March 9 in New York is still EST (-05:00).
+			want: time.Date(2025, time.March, 9, 5, 0, 0, 0, time.UTC),
+		},
+		"evening before DST change": {
+			input: time.Date(2025, time.March, 10, 3, 30, 0, 0, time.UTC),
+			// Next local midnight is after the DST spring forward (EDT, -04:00).
+			want: time.Date(2025, time.March, 10, 4, 0, 0, 0, time.UTC),
+		},
+		"fall back": {
+			input: time.Date(2025, time.November, 1, 12, 0, 0, 0, time.UTC),
+			// Midnight on November 2 is still EDT (-04:00).
+			want: time.Date(2025, time.November, 2, 4, 0, 0, 0, time.UTC),
+		},
+		"just after eastern midnight": {
+			input: time.Date(2025, time.January, 2, 5, 0, 0, 0, time.UTC),
+			want:  time.Date(2025, time.January, 3, 5, 0, 0, 0, time.UTC),
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			got := NextEasternMidnight(tc.input)
+			if !got.Equal(tc.want) {
+				t.Fatalf("NextEasternMidnight(%s) = %s, want %s", tc.input, got.UTC().Format(time.RFC3339), tc.want.Format(time.RFC3339))
+			}
+		})
+	}
+}

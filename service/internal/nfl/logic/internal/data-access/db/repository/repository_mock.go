@@ -517,3 +517,59 @@ func (mr *MockRepositoryMockRecorder) UpdateQuarterScore(score, gameID, teamAbv,
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateQuarterScore", reflect.TypeOf((*MockRepository)(nil).UpdateQuarterScore), score, gameID, teamAbv, quarter)
 }
+
+// UpdateGamesBatch mocks base method.
+func (m *MockRepository) UpdateGamesBatch(games []Game) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateGamesBatch", games)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateGamesBatch indicates an expected call of UpdateGamesBatch.
+func (mr *MockRepositoryMockRecorder) UpdateGamesBatch(games any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateGamesBatch", reflect.TypeOf((*MockRepository)(nil).UpdateGamesBatch), games)
+}
+
+// UpsertQuarterScores mocks base method.
+func (m *MockRepository) UpsertQuarterScores(scores []GameQuarterScore) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertQuarterScores", scores)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertQuarterScores indicates an expected call of UpsertQuarterScores.
+func (mr *MockRepositoryMockRecorder) UpsertQuarterScores(scores any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertQuarterScores", reflect.TypeOf((*MockRepository)(nil).UpsertQuarterScores), scores)
+}
+
+// UpdateGamesBatch mocks base method.
+func (m *MockGameDAO) UpdateGamesBatch(games []Game) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateGamesBatch", games)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateGamesBatch indicates an expected call of UpdateGamesBatch.
+func (mr *MockGameDAOMockRecorder) UpdateGamesBatch(games any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateGamesBatch", reflect.TypeOf((*MockGameDAO)(nil).UpdateGamesBatch), games)
+}
+
+// UpsertQuarterScores mocks base method.
+func (m *MockGameQuarterScoreDAO) UpsertQuarterScores(scores []GameQuarterScore) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertQuarterScores", scores)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertQuarterScores indicates an expected call of UpsertQuarterScores.
+func (mr *MockGameQuarterScoreDAOMockRecorder) UpsertQuarterScores(scores any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertQuarterScores", reflect.TypeOf((*MockGameQuarterScoreDAO)(nil).UpsertQuarterScores), scores)
+}

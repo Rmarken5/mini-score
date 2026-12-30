@@ -7,6 +7,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"regexp"
 	"testing"
 	"time"
@@ -498,4 +499,48 @@ func TestGameDAOImpl_ErrorCauseIsPreserved(t *testing.T) {
 	_, err = dao.GetGame("1")
 	assert.ErrorIs(t, err, ErrSqlError)
 	assert.ErrorIs(t, err, sql.ErrConnDone)
+}
+
+func TestGameDAOImpl_UpdateGamesBatch(t *testing.T) {
+	now := time.Date(2026, 1, 1, 1, 15, 0, 0, time.UTC)
+	games := []Game{
+		{ID: "1", GameTime: now, Quarter: "2", GameClock: "10:00"},
+		{ID: "2", GameTime: now.Add(time.Hour), Quarter: "F", GameClock: "Final"},
+	}
+	expectedSQL := "UPDATE game AS g SET game_time = v.game_time, quarter = v.quarter, game_clock = v.game_clock FROM (VALUES ($1::text, $2::timestamptz, $3::text, $4::text), ($5::text, $6::timestamptz, $7::text, $8::text)) AS v(id, game_time, quarter, game_clock) WHERE g.id = v.id AND g.deleted_at IS NULL"
+
+	t.Run("successful batch update", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		mock.ExpectExec(regexp.QuoteMeta(expectedSQL)).
+			WithArgs("1", now, "2", "10:00", "2", now.Add(time.Hour), "F", "Final").
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		dao := &GameDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		require.NoError(t, dao.UpdateGamesBatch(games))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns wrapped error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		mock.ExpectExec(regexp.QuoteMeta(expectedSQL)).WillReturnError(sql.ErrConnDone)
+		dao := &GameDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		err = dao.UpdateGamesBatch(games)
+		assert.ErrorIs(t, err, ErrUpdateGames)
+		assert.ErrorIs(t, err, sql.ErrConnDone)
+	})
+
+	t.Run("empty is a no-op", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		dao := &GameDAOImpl{logger: zerolog.Nop(), db: sqlx.NewDb(db, "postgres")}
+		require.NoError(t, dao.UpdateGamesBatch(nil))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }

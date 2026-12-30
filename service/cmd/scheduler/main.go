@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -31,10 +33,13 @@ func main() {
 	}
 	cancelMigrate()
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	sch := createScheduler(logger, db)
+	sch.Run(ctx)
 
-	sch.Run()
-
+	logger.Info().Msg("scheduler exited")
 }
 
 func createLogger() zerolog.Logger {
