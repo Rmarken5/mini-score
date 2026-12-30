@@ -257,3 +257,81 @@ func TestCacheTTLFromEnv(t *testing.T) {
 		assert.Equal(t, 10*time.Second, cacheTTLFromEnv())
 	})
 }
+
+func TestScoreFacadeImpl_SlowRefreshDoesNotBlockOtherDates(t *testing.T) {
+	t.Setenv("MLB_CACHE_TTL", "1m")
+	dateA := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
+	dateB := time.Date(2024, time.July, 5, 0, 0, 0, 0, time.UTC)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var callsA, callsB atomic.Int64
+	f := fakeBulkFetcher{fetch: func(_ context.Context, date time.Time) ([]fetcher.FetchScoreResponse, error) {
+		switch date.Format("2006-01-02") {
+		case "2024-07-04":
+			if callsA.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+		case "2024-07-05":
+			callsB.Add(1)
+		}
+		return bulkResponses(date), nil
+	}}
+	facade := NewScoreFacadeImpl(f, nil)
+
+	_, err := facade.ProcessScores(context.Background(), dateB)
+	require.NoError(t, err)
+
+	slowDone := make(chan error, 1)
+	go func() {
+		_, err := facade.ProcessScores(context.Background(), dateA)
+		slowDone <- err
+	}()
+	<-started
+
+	fastDone := make(chan struct{})
+	go func() {
+		_, err := facade.ProcessScores(context.Background(), dateB)
+		if err == nil {
+			close(fastDone)
+		}
+	}()
+
+	select {
+	case <-fastDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cached request for another date was blocked by a slow refresh")
+	}
+	assert.EqualValues(t, 1, callsB.Load(), "cached date should be served without refetching")
+
+	close(release)
+	require.NoError(t, <-slowDone)
+}
+
+func TestScoreFacadeImpl_CacheIsBounded(t *testing.T) {
+	t.Setenv("MLB_CACHE_TTL", "1m")
+	var calls atomic.Int64
+	f := fakeBulkFetcher{fetch: func(_ context.Context, date time.Time) ([]fetcher.FetchScoreResponse, error) {
+		calls.Add(1)
+		return bulkResponses(date), nil
+	}}
+	facade := NewScoreFacadeImpl(f, nil)
+	facade.maxItems = 3
+
+	for i := 1; i <= 6; i++ {
+		date := time.Date(2024, time.July, i, 0, 0, 0, 0, time.UTC)
+		_, err := facade.ProcessScores(context.Background(), date)
+		require.NoError(t, err)
+	}
+
+	facade.mu.Lock()
+	size := len(facade.cache)
+	facade.mu.Unlock()
+	assert.LessOrEqual(t, size, 3)
+	assert.EqualValues(t, 6, calls.Load())
+
+	// The most recent entry stays cached.
+	_, err := facade.ProcessScores(context.Background(), time.Date(2024, time.July, 6, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	assert.EqualValues(t, 6, calls.Load())
+}

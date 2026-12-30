@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	defaultCacheTTL = 10 * time.Second
-	cacheDateLayout = "2006-01-02"
+	defaultCacheTTL      = 10 * time.Second
+	cacheDateLayout      = "2006-01-02"
+	defaultMaxCacheItems = 32
 )
 
 type (
@@ -36,16 +37,24 @@ type (
 		gameFetcher  fetcher.GameFetcher
 		scoreFetcher fetcher.ScoreFetcher
 
-		mu      sync.Mutex
-		cache   map[string]scoreCacheEntry
-		ttl     time.Duration
-		now     func() time.Time
-		eastern *time.Location
+		mu       sync.Mutex
+		cache    map[string]scoreCacheEntry
+		inflight map[string]*scoreFlight
+		maxItems int
+		ttl      time.Duration
+		now      func() time.Time
+		eastern  *time.Location
 	}
 
 	scoreCacheEntry struct {
 		scores    []*fetcher.FetchScoreResponse
 		fetchedAt time.Time
+	}
+
+	scoreFlight struct {
+		done   chan struct{}
+		scores []*fetcher.FetchScoreResponse
+		err    error
 	}
 )
 
@@ -62,6 +71,8 @@ func NewScoreFacadeImpl(gameFetcher fetcher.GameFetcher, scoreFetcher fetcher.Sc
 		gameFetcher:  gameFetcher,
 		scoreFetcher: scoreFetcher,
 		cache:        make(map[string]scoreCacheEntry),
+		inflight:     make(map[string]*scoreFlight),
+		maxItems:     defaultMaxCacheItems,
 		ttl:          cacheTTLFromEnv(),
 		now:          time.Now,
 		eastern:      facadeEasternLocation,
@@ -143,32 +154,99 @@ func (sf *ScoreFacadeImpl) cachedScores(ctx context.Context, date time.Time) ([]
 	key := sf.cacheKey(date)
 
 	sf.mu.Lock()
-	defer sf.mu.Unlock()
-
 	if sf.cache == nil {
 		sf.cache = make(map[string]scoreCacheEntry)
 	}
-
+	if sf.inflight == nil {
+		sf.inflight = make(map[string]*scoreFlight)
+	}
 	if entry, ok := sf.cache[key]; ok {
 		if sf.clock().Sub(entry.fetchedAt) < sf.effectiveTTL() {
+			sf.mu.Unlock()
 			return entry.scores, nil
 		}
 	}
+	if flight, ok := sf.inflight[key]; ok {
+		// Another request is already refreshing this date; wait for it so a
+		// slow upstream call never blocks cached requests for other dates.
+		sf.mu.Unlock()
+		return waitForFlight(ctx, flight)
+	}
+	flight := &scoreFlight{done: make(chan struct{})}
+	sf.inflight[key] = flight
+	sf.mu.Unlock()
 
 	scores, err := sf.fetchScores(ctx, date)
+
+	sf.mu.Lock()
 	if err != nil {
 		if entry, ok := sf.cache[key]; ok {
 			// Stale-while-error: serve previously cached data if available.
-			return entry.scores, nil
+			scores = entry.scores
+			err = nil
 		}
-		return nil, err
+	} else {
+		sf.cache[key] = scoreCacheEntry{
+			scores:    scores,
+			fetchedAt: sf.clock(),
+		}
+		sf.evictLocked(key)
 	}
+	flight.scores = scores
+	flight.err = err
+	delete(sf.inflight, key)
+	close(flight.done)
+	sf.mu.Unlock()
 
-	sf.cache[key] = scoreCacheEntry{
-		scores:    scores,
-		fetchedAt: sf.clock(),
+	return scores, err
+}
+
+func waitForFlight(ctx context.Context, flight *scoreFlight) ([]*fetcher.FetchScoreResponse, error) {
+	select {
+	case <-flight.done:
+		return flight.scores, flight.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return scores, nil
+}
+
+// evictLocked bounds the cache size. Expired entries are dropped first, then
+// the oldest entries, never evicting the entry that was just stored.
+func (sf *ScoreFacadeImpl) evictLocked(keepKey string) {
+	maxItems := sf.maxItems
+	if maxItems <= 0 {
+		maxItems = defaultMaxCacheItems
+	}
+	if len(sf.cache) <= maxItems {
+		return
+	}
+	now := sf.clock()
+	ttl := sf.effectiveTTL()
+	for key, entry := range sf.cache {
+		if key == keepKey {
+			continue
+		}
+		if now.Sub(entry.fetchedAt) >= ttl {
+			delete(sf.cache, key)
+		}
+	}
+	for len(sf.cache) > maxItems {
+		oldestKey := ""
+		var oldest time.Time
+		for key, entry := range sf.cache {
+			if key == keepKey {
+				continue
+			}
+			if oldestKey == "" || entry.fetchedAt.Before(oldest) {
+				oldestKey = key
+				oldest = entry.fetchedAt
+			}
+		}
+		if oldestKey == "" {
+			return
+		}
+		delete(sf.cache, oldestKey)
+	}
 }
 
 func (sf *ScoreFacadeImpl) bulkFetcher() (fetcher.ScoreboardFetcher, bool) {
