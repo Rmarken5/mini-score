@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"database/sql"
 	"errors"
 	"github.com/google/uuid"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/internal/data-access/db/repository"
@@ -124,7 +125,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 							TBD:         false,
 							Completed:   false,
 							Link:        "",
-							Teams:       nil,
+							Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
 							IsTie:       false,
 							TimeValid:   false,
 						},
@@ -136,7 +137,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 			mockRepo: func(ctrl *gomock.Controller) *repository.MockRepository {
 				mockRepo := repository.NewMockRepository(ctrl)
 				mockRepo.EXPECT().GetGame(gomock.Any()).Return(repository.Game{}, repository.ErrNoGame).AnyTimes()
-				mockRepo.EXPECT().InsertGame(gomock.Any()).Return(nil).AnyTimes()
+				mockRepo.EXPECT().InsertGameWithQuarterScores(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 				mockRepo.EXPECT().GetTeamByAbv(gomock.Any()).Return(&repository.Team{ID: uuid.New()}, nil).AnyTimes()
 				return mockRepo
 			},
@@ -229,7 +230,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 							TBD:         false,
 							Completed:   false,
 							Link:        "",
-							Teams:       nil,
+							Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
 							IsTie:       false,
 							TimeValid:   false,
 						},
@@ -241,7 +242,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 			mockRepo: func(ctrl *gomock.Controller) *repository.MockRepository {
 				mockRepo := repository.NewMockRepository(ctrl)
 				mockRepo.EXPECT().GetGame(gomock.Any()).Return(repository.Game{}, repository.ErrNoGame).AnyTimes()
-				mockRepo.EXPECT().InsertGame(gomock.Any()).Return(errors.New("error")).AnyTimes()
+				mockRepo.EXPECT().InsertGameWithQuarterScores(gomock.Any(), gomock.Any()).Return(errors.New("error")).AnyTimes()
 				mockRepo.EXPECT().GetTeamByAbv(gomock.Any()).Return(&repository.Team{ID: uuid.New()}, nil).AnyTimes()
 				return mockRepo
 			},
@@ -334,7 +335,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 							TBD:         false,
 							Completed:   false,
 							Link:        "",
-							Teams:       nil,
+							Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
 							IsTie:       false,
 							TimeValid:   false,
 						},
@@ -440,7 +441,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 							TBD:         false,
 							Completed:   false,
 							Link:        "",
-							Teams:       nil,
+							Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
 							IsTie:       false,
 							TimeValid:   false,
 						},
@@ -546,7 +547,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 							TBD:         false,
 							Completed:   false,
 							Link:        "",
-							Teams:       nil,
+							Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
 							IsTie:       false,
 							TimeValid:   false,
 						},
@@ -861,8 +862,8 @@ func TestLogic_UpdateGame(t *testing.T) {
 			},
 			haveLogic: func(mockRepository *repository.MockRepository) *Logic {
 				gameTeamQuarterCache := make(map[string]int)
-				gameTeamQuarterCache["123ABC1"] = 7
-				gameTeamQuarterCache["123DEF1"] = 10
+				gameTeamQuarterCache["123|ABC|1"] = 7
+				gameTeamQuarterCache["123|DEF|1"] = 10
 				l := &Logic{
 					logger: zerolog.Nop(), repo: mockRepository,
 					gameTeamQuarterCache: gameTeamQuarterCache,
@@ -989,4 +990,251 @@ func TestLogic_GetGameInfo(t *testing.T) {
 			assert.ErrorIs(t, err, tc.expectedError)
 		})
 	}
+}
+
+func validScraperGame() scraper.Game {
+	return scraper.Game{
+		ID:          "game-1",
+		Competitors: []scraper.Competitor{{Abbrev: "SF"}, {Abbrev: "PIT"}},
+		Date:        "2023-09-10T13:00Z",
+		Teams:       []scraper.NFLTeam{{Abbrev: "SF"}, {Abbrev: "PIT"}},
+	}
+}
+
+func TestValidateScraperGame(t *testing.T) {
+	testCases := map[string]struct {
+		game    scraper.Game
+		wantErr string
+	}{
+		"valid game": {
+			game: validScraperGame(),
+		},
+		"short competitors": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Competitors = []scraper.Competitor{{Abbrev: "SF"}}
+				return g
+			}(),
+			wantErr: "competitors",
+		},
+		"short teams": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Teams = []scraper.NFLTeam{{Abbrev: "SF"}}
+				return g
+			}(),
+			wantErr: "teams",
+		},
+		"tbd game": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.TBD = true
+				return g
+			}(),
+			wantErr: "TBD",
+		},
+		"tbd competitor abbreviation": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Competitors = []scraper.Competitor{{Abbrev: "TBD"}, {Abbrev: "PIT"}}
+				return g
+			}(),
+			wantErr: "unknown competitor abbreviation",
+		},
+		"unknown team abbreviation": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Teams = []scraper.NFLTeam{{Abbrev: ""}, {Abbrev: "PIT"}}
+				return g
+			}(),
+			wantErr: "unknown team abbreviation",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			err := validateScraperGame(tc.game)
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestLogic_processGameValidation(t *testing.T) {
+	testCases := map[string]struct {
+		game    scraper.Game
+		wantErr string
+	}{
+		"short competitors": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Competitors = nil
+				return g
+			}(),
+			wantErr: "competitors",
+		},
+		"short teams": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Teams = nil
+				return g
+			}(),
+			wantErr: "teams",
+		},
+		"tbd": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.TBD = true
+				return g
+			}(),
+			wantErr: "TBD",
+		},
+		"tbd abbreviation": {
+			game: func() scraper.Game {
+				g := validScraperGame()
+				g.Competitors = []scraper.Competitor{{Abbrev: "SF"}, {Abbrev: "TBD"}}
+				return g
+			}(),
+			wantErr: "unknown competitor abbreviation",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mockRepo := repository.NewMockRepository(ctrl)
+			l := &Logic{logger: zerolog.Nop(), repo: mockRepo}
+			err := l.processGame(tc.game)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestLogic_processGameUnknownTeam(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockRepo := repository.NewMockRepository(ctrl)
+	mockRepo.EXPECT().GetGame("game-1").Return(repository.Game{}, repository.ErrNoGame)
+	mockRepo.EXPECT().GetTeamByAbv("SF").Return(nil, errors.Join(sql.ErrNoRows, repository.ErrNoTeam))
+	l := &Logic{logger: zerolog.Nop(), repo: mockRepo}
+
+	err := l.processGame(validScraperGame())
+	assert.ErrorIs(t, err, repository.ErrNoTeam)
+	assert.ErrorContains(t, err, "unable to find team")
+}
+
+func TestLogic_insertGameWithQuarterScores(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockRepo := repository.NewMockRepository(ctrl)
+	mockRepo.EXPECT().GetTeamByAbv("SF").Return(&repository.Team{ID: uuid.New()}, nil)
+	mockRepo.EXPECT().GetTeamByAbv("PIT").Return(&repository.Team{ID: uuid.New()}, nil)
+	mockRepo.EXPECT().InsertGameWithQuarterScores(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(game repository.Game, quarterScores []repository.GameQuarterScore) error {
+			assert.Equal(t, "game-1", game.ID)
+			assert.Len(t, quarterScores, 8)
+			teams := map[string]int{}
+			quarters := map[string]bool{}
+			for _, score := range quarterScores {
+				assert.Equal(t, "game-1", score.GameID)
+				assert.Equal(t, 0, score.Score)
+				teams[score.TeamID]++
+				quarters[score.Quarter] = true
+			}
+			assert.Equal(t, map[string]int{"SF": 4, "PIT": 4}, teams)
+			assert.Equal(t, map[string]bool{"1": true, "2": true, "3": true, "4": true}, quarters)
+			return nil
+		},
+	)
+	l := &Logic{logger: zerolog.Nop(), repo: mockRepo}
+
+	assert.NoError(t, l.insertGame(validScraperGame()))
+}
+
+func TestLogic_cache(t *testing.T) {
+	l := &Logic{
+		logger: zerolog.Nop(),
+		gameTeamQuarterCache: map[string]int{
+			"game-1|ABC|1":  7,
+			"game-1|DEF|2":  10,
+			"game-10|ABC|1": 14,
+			"game-2|ABC|1":  21,
+		},
+	}
+	assert.Equal(t, "game-1|ABC|1", scoreCacheKey("game-1", "ABC", "1"))
+
+	l.clearGameCache("game-1")
+	assert.Equal(t, map[string]int{
+		"game-10|ABC|1": 14,
+		"game-2|ABC|1":  21,
+	}, l.gameTeamQuarterCache)
+}
+
+func finalizeGameInfo() scraper.GameInfo {
+	return scraper.GameInfo{
+		GameID: "123",
+		Tms: []scraper.Tms{
+			{Abbrev: "ABC", Linescores: []scraper.Linescores{{DisplayValue: "7"}}},
+			{Abbrev: "DEF", Linescores: []scraper.Linescores{{DisplayValue: "10"}}},
+		},
+	}
+}
+
+func TestLogic_FinalizeGame(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockRepo := repository.NewMockRepository(ctrl)
+	mockRepo.EXPECT().GetQuarterScoreBy("123", "ABC", "1").Return(repository.GameQuarterScore{}, nil)
+	mockRepo.EXPECT().GetQuarterScoreBy("123", "DEF", "1").Return(repository.GameQuarterScore{}, nil)
+	mockRepo.EXPECT().UpdateQuarterScore(7, "123", "ABC", "1").Return(nil)
+	mockRepo.EXPECT().UpdateQuarterScore(10, "123", "DEF", "1").Return(nil)
+	mockRepo.EXPECT().UpdateQuarterGameClock("123", "F", "Final").Return(nil)
+
+	l := &Logic{
+		logger: zerolog.Nop(),
+		repo:   mockRepo,
+		gameTeamQuarterCache: map[string]int{
+			"123|ABC|1": 0,
+			"123|DEF|1": 0,
+		},
+		clockCache: map[string]string{"123": "12:34"},
+	}
+
+	l.FinalizeGame(finalizeGameInfo())
+
+	assert.Empty(t, l.gameTeamQuarterCache)
+	assert.Empty(t, l.clockCache)
+}
+
+func TestLogic_UpdateGameSynchronous(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockRepo := repository.NewMockRepository(ctrl)
+	mockRequester := rest.NewMockRequester(ctrl)
+
+	mockRepo.EXPECT().GetQuarterScoreBy("123", "ABC", "1").Return(repository.GameQuarterScore{}, nil)
+	mockRepo.EXPECT().GetQuarterScoreBy("123", "DEF", "1").Return(repository.GameQuarterScore{}, nil)
+	mockRepo.EXPECT().UpdateQuarterScore(7, "123", "ABC", "1").Return(nil)
+	mockRepo.EXPECT().UpdateQuarterScore(10, "123", "DEF", "1").Return(nil)
+	mockRepo.EXPECT().UpdateQuarterGameClock("123", "2", "12:34").Return(nil)
+
+	var response rest.ScoreboardResponse
+	response.Content.SBData.Events = []rest.Event{{
+		UID: "espn:123",
+	}}
+	response.Content.SBData.Events[0].Status.DisplayClock = "12:34"
+	response.Content.SBData.Events[0].Status.Period = 2
+	mockRequester.EXPECT().GetScoreboard().Return(response, nil)
+
+	l := &Logic{
+		logger:               zerolog.Nop(),
+		repo:                 mockRepo,
+		requester:            mockRequester,
+		gameTeamQuarterCache: map[string]int{},
+		clockCache:           map[string]string{},
+	}
+
+	l.UpdateGame(finalizeGameInfo())
+
+	// UpdateGame is synchronous, so caches are already populated on return.
+	assert.Equal(t, map[string]int{"123|ABC|1": 7, "123|DEF|1": 10}, l.gameTeamQuarterCache)
+	assert.Equal(t, "12:34", l.clockCacheByGameID("123"))
 }

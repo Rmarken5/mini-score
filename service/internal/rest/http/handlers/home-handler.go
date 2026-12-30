@@ -1,14 +1,18 @@
 package handlers
 
 import (
+	"bytes"
 	"embed"
 	"github.com/labstack/echo/v4"
 	"html/template"
 	"log"
+	"net/http"
 )
 
 //go:embed templates/index.gotmpl
 var files embed.FS
+
+var indexTemplate = template.Must(template.ParseFS(files, "templates/index.gotmpl"))
 
 type (
 	IndexHandler struct {
@@ -21,12 +25,13 @@ func NewIndexHandler(logger *log.Logger) *IndexHandler {
 }
 
 func (h *IndexHandler) ServeHTTP(c echo.Context) error {
-
-	file, err := template.ParseFS(files, "templates/index.gotmpl")
-	if err != nil {
-		h.logger.Printf("Error opening file from template: %s", err)
-		return err
+	var buf bytes.Buffer
+	if err := indexTemplate.Execute(&buf, nil); err != nil {
+		if h.logger != nil {
+			h.logger.Printf("error rendering index template: %s", err)
+		}
+		return echo.NewHTTPError(http.StatusInternalServerError).SetInternal(err)
 	}
 
-	return file.Execute(c.Response(), nil)
+	return c.Blob(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
 }

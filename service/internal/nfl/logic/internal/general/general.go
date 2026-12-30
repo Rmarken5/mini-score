@@ -1,6 +1,21 @@
 package general
 
-import "time"
+import (
+	"time"
+	_ "time/tzdata"
+)
+
+// easternLocation is the timezone used for the NFL week window regardless of
+// the host's or container's local timezone.
+var easternLocation = mustLoadLocation("America/New_York")
+
+func mustLoadLocation(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
 
 func StartTime(t time.Time) time.Time {
 
@@ -13,8 +28,8 @@ func StartTime(t time.Time) time.Time {
 	// Subtract the days to reach the previous Tuesday
 	previousTuesday := t.AddDate(0, 0, -daysToSubtract)
 
-	// Set the time to midnight (00:00:00)
-	start := time.Date(previousTuesday.Year(), previousTuesday.Month(), previousTuesday.Day(), 0, 0, 0, 0, time.Local)
+	// Set the time to midnight (00:00:00) in the NFL timezone
+	start := time.Date(previousTuesday.Year(), previousTuesday.Month(), previousTuesday.Day(), 0, 0, 0, 0, easternLocation)
 
 	return start.UTC()
 }
@@ -30,8 +45,8 @@ func EndTime(t time.Time) time.Time {
 	// Add the days to reach the coming Monday
 	comingMonday := t.AddDate(0, 0, daysToAdd)
 
-	// Set the time to 11:59 PM
-	end := time.Date(comingMonday.Year(), comingMonday.Month(), comingMonday.Day(), 23, 59, 59, 0, time.Local)
+	// Set the time to 11:59 PM in the NFL timezone
+	end := time.Date(comingMonday.Year(), comingMonday.Month(), comingMonday.Day(), 23, 59, 59, 0, easternLocation)
 
 	return end.UTC()
 }

@@ -33,9 +33,9 @@ func (g *GameQuarterScoreDAOImpl) GetQuarterScoreBy(gameID string, teamAbv strin
 	if err != nil {
 		logger.Error().Err(err).Msg("while getting quarter score")
 		if errors.Is(err, sql.ErrNoRows) {
-			return GameQuarterScore{}, ErrNoQuarterScore
+			return GameQuarterScore{}, errors.Join(err, ErrNoQuarterScore)
 		}
-		return GameQuarterScore{}, ErrSqlError
+		return GameQuarterScore{}, errors.Join(err, ErrSqlError)
 	}
 
 	return gqs, err

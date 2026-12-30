@@ -15,7 +15,7 @@ import (
 
 const (
 	gameTimeFormat    = "Mon, 3:04 PM"
-	headingTimeFormat = "Jan, 02 2006"
+	headingTimeFormat = "Jan 02 2006"
 )
 
 var _ ScoreboardFacade = &Controller{}
@@ -53,6 +53,8 @@ func NewScoreboardFacade(logger zerolog.Logger, db *sqlx.DB) *Controller {
 	}
 }
 
+// GetScoreboardForDate returns the NFL scoreboard for the Tuesday-Monday week
+// containing date.
 func (c *Controller) GetScoreboardForDate(date time.Time) (Scores, error) {
 	logger := c.logger.With().Str("method", "GetScoreboardForDate").Logger()
 	logger.Info().Msgf("getting scores at %s", date)
@@ -63,11 +65,13 @@ func (c *Controller) GetScoreboardForDate(date time.Time) (Scores, error) {
 	gqs, err := c.repo.GetGameTeamQuarterScore(start, &end)
 	if err != nil {
 		logger.Error().Err(err).Msg("while getting scores")
+		return nil, fmt.Errorf("getting quarter scores: %w", err)
 	}
 
 	games, err := c.repo.GetGamesWithTeamAbv(start, &end)
 	if err != nil {
 		logger.Error().Err(err).Msg("while getting games")
+		return nil, fmt.Errorf("getting games: %w", err)
 	}
 
 	scores := buildScoreFromDB(gqs, games)
@@ -224,7 +228,11 @@ func (s score) buildHomeLine() string {
 
 func (s score) buildGameClockLine() string {
 	sb := strings.Builder{}
-	fmt.Fprintf(&sb, "* Q%-2s", s.quarter)
+	if s.quarter == "F" {
+		fmt.Fprintf(&sb, "* %-3s", s.quarter)
+	} else {
+		fmt.Fprintf(&sb, "* Q%-2s", s.quarter)
+	}
 
 	lineLen := 3*len(s.homeTeam.scores) + 5
 	fmt.Fprintf(&sb, "%"+strconv.Itoa(lineLen)+"s", s.gameClock)

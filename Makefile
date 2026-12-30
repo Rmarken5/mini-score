@@ -81,6 +81,25 @@ docker-run-nflscheduler:
                                -e POSTGRES_PASSWORD=password \
                                 gcr.io/small-biz-template/markenshop/nflscheduler:latest
 
+.PHONY: docker-build-all
+docker-build-all: docker-build-service docker-build-nflscheduler docker-build-database
+
+.PHONY: compose-up
+compose-up:
+	docker compose up --build -d
+
+.PHONY: compose-down
+compose-down:
+	docker compose down
+
+.PHONY: compose-logs
+compose-logs:
+	docker compose logs -f
+
+.PHONY: compose-ps
+compose-ps:
+	docker compose ps
+
 .PHONY: migrate-up
 migrate-up:
 	migrate -path ./service/internal/nfl/logic/internal/data-access/db/migrations -database "${NFL_CONNECTION_STRING}" up

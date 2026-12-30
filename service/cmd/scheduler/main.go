@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
+	"os"
+	"time"
+
 	"github.com/jmoiron/sqlx"
 	_ "github.com/lib/pq"
 	"github.com/rmarken5/mini-score/service/cmd/internal"
+	"github.com/rmarken5/mini-score/service/internal/nfl/logic/migrations"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/scheduler"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/scheduler/controller"
 	"github.com/rs/zerolog"
-	"os"
 )
 
 func main() {
@@ -20,6 +24,13 @@ func main() {
 		}
 	}()
 
+	migrateCtx, cancelMigrate := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := migrations.Run(migrateCtx, db); err != nil {
+		cancelMigrate()
+		logger.Fatal().Err(err).Msg("failed to apply database migrations")
+	}
+	cancelMigrate()
+
 	sch := createScheduler(logger, db)
 
 	sch.Run()
@@ -29,7 +40,7 @@ func main() {
 func createLogger() zerolog.Logger {
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
 	logger := zerolog.New(os.Stdout).With().Timestamp().Logger()
-	logger.With().Str("service", "scheduleRunner").Logger()
+	logger = logger.With().Str("service", "scheduleRunner").Logger()
 	return logger
 }
 

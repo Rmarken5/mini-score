@@ -36,6 +36,32 @@ func (g *GameDAOImpl) InsertGame(game Game) error {
 	return nil
 }
 
+func (g *GameDAOImpl) InsertGameWithQuarterScores(game Game, quarterScores []GameQuarterScore) error {
+	logger := g.logger.With().Str("method", "InsertGameWithQuarterScores").Logger()
+	logger.Info().Msgf("inserting game with %d quarter scores: %+v", len(quarterScores), game)
+
+	tx, err := g.db.Beginx()
+	if err != nil {
+		return errors.Join(err, ErrInsertGame)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if _, err := tx.NamedExec(insertGameStmt, &game); err != nil {
+		return errors.Join(err, ErrInsertGame)
+	}
+	for i := range quarterScores {
+		if _, err := tx.NamedExec(insertQuarterScoreStmt, &quarterScores[i]); err != nil {
+			return errors.Join(err, ErrInsertQuarterScore)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Join(err, ErrInsertGame)
+	}
+	return nil
+}
+
 const getGamesStmt = "select id, game_time, quarter, game_clock, away_team, home_team, created_at, updated_at, deleted_at from game where deleted_at is null and game_time >= $1"
 
 func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) {
@@ -45,7 +71,7 @@ func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) 
 	args := []interface{}{start}
 	stmt := getGamesStmt
 	if end != nil {
-		stmt += " and game_time < $2"
+		stmt += " and game_time <= $2"
 		args = append(args, end)
 	}
 	games := &[]Game{}
@@ -53,7 +79,7 @@ func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
-			return nil, ErrNoGames
+			return nil, errors.Join(err, ErrNoGames)
 		}
 		logger.Info().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
@@ -83,7 +109,7 @@ func (g *GameDAOImpl) GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Ga
 	args := []interface{}{start}
 	stmt := GetGamesWithTeamAbvStmt
 	if end != nil {
-		stmt += " and g.game_time < $2"
+		stmt += " and g.game_time <= $2"
 		args = append(args, end)
 	}
 	games := &[]Game{}
@@ -91,7 +117,7 @@ func (g *GameDAOImpl) GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Ga
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
-			return nil, ErrNoGames
+			return nil, errors.Join(err, ErrNoGames)
 		}
 		logger.Info().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
@@ -111,7 +137,7 @@ func (g *GameDAOImpl) GetGame(gameID string) (Game, error) {
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s", gameID, err)
-			return Game{}, ErrNoGame
+			return Game{}, errors.Join(err, ErrNoGame)
 		}
 		return Game{}, errors.Join(err, ErrSqlError)
 	}
@@ -156,7 +182,7 @@ func (g *GameDAOImpl) UpdateGameTime(gameID string, gameTime time.Time) error {
 	logger.Info().Msgf("updating game %s with gameTime: %v", gameID, gameTime)
 	_, err := g.db.Exec(updateGameTimeStmt, gameTime, gameID)
 	if err != nil {
-		return err
+		return errors.Join(err, ErrUpdateGameTime)
 	}
 	return nil
 }
@@ -167,8 +193,10 @@ from game g
         inner join game_quarter_score gqs on g.id = gqs.game_id
          inner join team t on t.id = gqs.team_id
 where g.game_time >= $1
+  and g.deleted_at is null
+  and gqs.deleted_at is null
 `
-const getGameTeamQuarterScoreOrderBy = " order by g.id, g.game_time, gqs.team_id, gqs.quarter"
+const getGameTeamQuarterScoreOrderBy = " order by g.id, g.game_time, gqs.team_id, length(gqs.quarter), gqs.quarter"
 
 func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) ([]GameTeamQuarterScore, error) {
 
@@ -178,7 +206,7 @@ func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) (
 	args := []interface{}{start}
 	stmt := getGameTeamQuarterScoreStmt
 	if end != nil {
-		stmt += " and g.game_time < $2"
+		stmt += " and g.game_time <= $2"
 		args = append(args, end)
 	}
 	stmt += getGameTeamQuarterScoreOrderBy
@@ -188,7 +216,7 @@ func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) (
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No games for %s, %s, %s", start, end, err)
-			return nil, ErrNoGames
+			return nil, errors.Join(err, ErrNoGames)
 		}
 		logger.Info().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)

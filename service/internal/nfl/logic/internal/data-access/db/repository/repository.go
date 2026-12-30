@@ -15,6 +15,7 @@ type (
 
 	GameDAO interface {
 		InsertGame(game Game) error
+		InsertGameWithQuarterScores(game Game, quarterScores []GameQuarterScore) error
 		GetGames(start time.Time, end *time.Time) ([]Game, error)
 		GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Game, error)
 		GetGame(gameID string) (Game, error)

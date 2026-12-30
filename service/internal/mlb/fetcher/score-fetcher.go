@@ -1,6 +1,7 @@
 package fetcher
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,10 +11,10 @@ import (
 
 type (
 	GameFetcher interface {
-		FetchGames(time time.Time) ([]Game, error)
+		FetchGames(ctx context.Context, date time.Time) ([]Game, error)
 	}
 	ScoreFetcher interface {
-		FetchScore(game Game) (FetchScoreResponse, error)
+		FetchScore(ctx context.Context, game Game) (FetchScoreResponse, error)
 	}
 
 	Fetcher struct {
@@ -31,29 +32,39 @@ func NewFetcher(httpClient *http.Client) *Fetcher {
 	return &Fetcher{apiURL: mlbAPIDomain, httpClient: httpClient}
 }
 
-func FetchGame(fetcher GameFetcher, time time.Time) ([]Game, error) {
-	return fetcher.FetchGames(time)
+func FetchGame(ctx context.Context, fetcher GameFetcher, date time.Time) ([]Game, error) {
+	return fetcher.FetchGames(ctx, date)
 }
 
-func (f *Fetcher) FetchGames(time time.Time) ([]Game, error) {
+func (f *Fetcher) FetchGames(ctx context.Context, date time.Time) ([]Game, error) {
 	games := make([]Game, 0)
 
-	date := time.Format("2006-01-02")
-	resp, err := f.httpClient.Get(fmt.Sprintf(fetchGame, f.apiURL, date))
+	dateStr := date.Format("2006-01-02")
+	url := fmt.Sprintf(fetchGame, f.apiURL, dateStr)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("error getting games for %s:  %w ", date, err)
+		return nil, fmt.Errorf("creating games request for %s: %w", dateStr, err)
+	}
+
+	resp, err := f.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("error getting games for %s: %w", dateStr, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status code fetching games for %s: %s", dateStr, resp.Status)
+	}
+
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("error unmarshalling response:  %w ", err)
+		return nil, fmt.Errorf("error reading games response for %s: %w", dateStr, err)
 	}
 
 	gamesModel := &FetchGamesResponse{}
 	err = json.Unmarshal(respBytes, gamesModel)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("error unmarshalling games response for %s: %w", dateStr, err)
 	}
 
 	if len(gamesModel.Dates) < 1 {
@@ -67,29 +78,37 @@ func (f *Fetcher) FetchGames(time time.Time) ([]Game, error) {
 	return games, nil
 }
 
-func FetchScore(fetcher ScoreFetcher, game Game) (FetchScoreResponse, error) {
-	return fetcher.FetchScore(game)
+func FetchScore(ctx context.Context, fetcher ScoreFetcher, game Game) (FetchScoreResponse, error) {
+	return fetcher.FetchScore(ctx, game)
 }
 
-func (f *Fetcher) FetchScore(game Game) (FetchScoreResponse, error) {
+func (f *Fetcher) FetchScore(ctx context.Context, game Game) (FetchScoreResponse, error) {
 	url := fmt.Sprintf("%s%s", f.apiURL, game.Link)
-	response, err := f.httpClient.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return FetchScoreResponse{}, err
+		return FetchScoreResponse{}, fmt.Errorf("creating score request for game %d: %w", game.GamePk, err)
+	}
+
+	response, err := f.httpClient.Do(req)
+	if err != nil {
+		return FetchScoreResponse{}, fmt.Errorf("error getting score for game %d: %w", game.GamePk, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	if response.StatusCode != http.StatusOK {
+		return FetchScoreResponse{}, fmt.Errorf("unexpected status code fetching score for game %d: %s", game.GamePk, response.Status)
+	}
+
 	responseBytes, err := io.ReadAll(response.Body)
 	if err != nil {
-		return FetchScoreResponse{}, err
+		return FetchScoreResponse{}, fmt.Errorf("error reading score response for game %d: %w", game.GamePk, err)
 	}
 
 	responseScore := &FetchScoreResponse{}
 	err = json.Unmarshal(responseBytes, responseScore)
 	if err != nil {
-		return FetchScoreResponse{}, err
+		return FetchScoreResponse{}, fmt.Errorf("error unmarshalling score response for game %d: %w", game.GamePk, err)
 	}
 
 	return *responseScore, nil
-
 }
