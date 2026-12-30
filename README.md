@@ -5,7 +5,7 @@ Endpoints:
 - `GET /` - directory page
 - `GET /mlb` or `GET /mlb/{YYYY-MM-DD}` - MLB scores
 - `GET /nfl` or `GET /nfl/{YYYY-MM-DD}` - NFL scoreboard for the Tuesday–Monday week containing the date
-- `GET /healthz` - liveness probe
+- `GET /health` - liveness probe
 - `GET /readyz` - readiness probe
 
 ## Quickstart (Docker Compose)

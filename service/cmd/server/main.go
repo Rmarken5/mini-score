@@ -136,7 +136,7 @@ func newRouter(logger zerolog.Logger, db *sqlx.DB, mlbFacade mlbfacade.ScoreFaca
 	s := handlers.NewServer(mlbFacade, nflFacade)
 	idxHandler := handlers.NewIndexHandler(log.New(os.Stdout, "", log.LstdFlags))
 	e.GET("/", idxHandler.ServeHTTP)
-	e.GET("/healthz", healthHandler)
+	e.GET("/health", healthHandler)
 	e.GET("/readyz", readyHandler(logger, db))
 	e.GET("/mlb/:date", s.PrintBaseballGames)
 	e.GET("/mlb", s.PrintBaseballGames)

@@ -68,7 +68,7 @@ func TestHealthEndpoints(t *testing.T) {
 	t.Run("healthz", func(t *testing.T) {
 		e := newRouter(logger, nil, nil, nil)
 		rec := httptest.NewRecorder()
-		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 		}
