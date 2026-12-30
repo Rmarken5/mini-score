@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"fmt"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/internal/data-access/db/repository"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/internal/general"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/scheduler/controller"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata"
 )
 
 type (
@@ -31,6 +33,11 @@ func New(logger zerolog.Logger, ctrl controller.Controller) *Scheduler {
 func (s *Scheduler) Run() {
 	gameChannel := make(chan repository.Game)
 	end := make(chan bool)
+	logger := s.logger.With().Str("method", "Run").Logger()
+	logger.Info().Msg("calling initial schedule sync")
+	if err := s.controller.SyncSchedule(); err != nil {
+		logger.Error().Err(err).Msg("error syncing schedule")
+	}
 	go s.controller.KeepScheduleSynchronized(nil, time.Hour*24)
 	go s.SynchronizeCurrentWeek(gameChannel)
 	go s.RunScheduler(gameChannel)
@@ -134,15 +141,27 @@ func (s *Scheduler) GetGameInfo(game repository.Game) {
 }
 
 func calculateSleepTimeInSeconds(logger zerolog.Logger, dateTime string) (time.Duration, error) {
+	// ESPN status detail looks like "12/31 - 8:15 PM EST" and does not include the year.
 	layout := "1/2/2006 - 3:04 PM MST"
-	dateParts := strings.Split(dateTime, " - ")
-	dateTime = dateParts[0] + "/" + strconv.Itoa(time.Now().Year()) + " - " + dateParts[1]
-	// Parse the input string using the layout
-	t, err := time.Parse(layout, dateTime)
+	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		return 0, err
 	}
+	dateParts := strings.SplitN(dateTime, " - ", 2)
+	if len(dateParts) != 2 {
+		return 0, fmt.Errorf("unexpected game time format: %s", dateTime)
+	}
+	dateTime = dateParts[0] + "/" + strconv.Itoa(time.Now().In(loc).Year()) + " - " + dateParts[1]
+	t, err := time.ParseInLocation(layout, dateTime, loc)
+	if err != nil {
+		return 0, err
+	}
+	// The year is omitted by ESPN, so a game in early January can look like it is in the past.
+	now := time.Now()
+	if t.Before(now) {
+		t = t.AddDate(1, 0, 0)
+	}
 
 	logger.Info().Str("time", t.String()).Msg("time from game")
-	return t.Sub(time.Now().UTC().Add(-4 * time.Hour)), nil
+	return t.Sub(now), nil
 }

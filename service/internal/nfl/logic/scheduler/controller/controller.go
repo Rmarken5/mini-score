@@ -17,6 +17,7 @@ import (
 
 type (
 	Controller interface {
+		SyncSchedule() error
 		KeepScheduleSynchronized(loopExiter <-chan bool, iterationInterval time.Duration)
 		GetGamesBetweenDates(start time.Time, end time.Time) ([]repository.Game, error)
 		GetGameInfo(gameID string) (scraper.GameInfo, error)
@@ -53,14 +54,14 @@ func NewLogic(logger zerolog.Logger, db *sqlx.DB) *Logic {
 		clockCache:           make(map[string]string),
 	}
 }
+func (l *Logic) SyncSchedule() error {
+	return l.syncSchedule()
+}
+
 func (l *Logic) KeepScheduleSynchronized(loopExiter <-chan bool, iterationInterval time.Duration) {
 	logger := l.logger.With().Str("method", "KeepScheduleSynchronized").Logger()
 	logger.Info().Msgf("Starting KeepScheduleSynchronized")
 
-	logger.Info().Msgf("calling sync")
-	if err := l.syncSchedule(); err != nil {
-		logger.Info().Err(err).Msgf("error syncing schedule")
-	}
 	for {
 		select {
 		case <-loopExiter:
