@@ -46,7 +46,7 @@ func TestMigrationsAndRepository(t *testing.T) {
 	require.NoError(t, db.GetContext(ctx, &applied, `SELECT COUNT(*) FROM schema_migrations`))
 	assert.Equal(t, len(versions), applied)
 
-	for _, table := range []string{"team", "game", "game_quarter_score", "schema_migrations"} {
+	for _, table := range []string{"team", "game", "game_quarter_score", "mlb_game", "mlb_inning_score", "schema_migrations"} {
 		var exists bool
 		err := db.GetContext(ctx, &exists, `SELECT to_regclass($1) IS NOT NULL`, "public."+table)
 		require.NoError(t, err)

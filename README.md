@@ -44,12 +44,14 @@ Containers run as a non-root `app` user.
   default `10s`) fetches one ESPN scoreboard per tick from
   `site.api.espn.com`, updates only changed games in Postgres, and fetches
   per-game summary linescores only when a game's total score changes.
-- **NFL HTTP:** the HTTP service only reads Postgres and caches rendered
-  scoreboards briefly (env `NFL_SCOREBOARD_CACHE_TTL`, default `2s`).
-- **MLB:** a bulk hydrated schedule fetch (`hydrate=linescore,team`) with an
-  in-process TTL cache (env `MLB_CACHE_TTL`, default `10s`), request
-  coalescing, and stale-on-error fallback replaces per-request N+1 live-feed
-  fetching.
+- **MLB ingestion:** the same worker also polls the MLB StatsAPI hydrated
+  schedule (`hydrate=linescore,team`) for a rolling Eastern-time window
+  (yesterday through tomorrow) every `MLB_POLL_INTERVAL` (default `10s`). It
+  writes only changed games and inning scores to the `mlb_game` and
+  `mlb_inning_score` tables in Postgres.
+- **HTTP read paths:** both `/nfl` and `/mlb` read only from Postgres and never
+  call upstream sports APIs. The NFL read path briefly caches rendered
+  scoreboards (env `NFL_SCOREBOARD_CACHE_TTL`, default `2s`).
 - **HTTP delivery:** responses carry `ETag` and honor `If-None-Match` with
   `304 Not Modified`. `Cache-Control` uses a long cache lifetime for past
   dates/weeks and `max-age=5, stale-while-revalidate=25` for current/future
@@ -90,7 +92,7 @@ Optional service settings:
 
 - `NFL_POLL_INTERVAL` - NFL batch poller interval (default `10s`)
 - `NFL_SCOREBOARD_CACHE_TTL` - rendered NFL scoreboard cache TTL (default `2s`)
-- `MLB_CACHE_TTL` - MLB schedule cache TTL (default `10s`)
+- `MLB_POLL_INTERVAL` - MLB worker poll interval (default `10s`)
 
 The HTTP server listens on `:8080` by default. Set `ADDR` (for example
 `ADDR=:9090`) to override the listen address, or set `PORT` (for example

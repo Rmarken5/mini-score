@@ -18,7 +18,6 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/rmarken5/mini-score/service/cmd/internal"
 	mlbfacade "github.com/rmarken5/mini-score/service/internal/mlb/facade"
-	"github.com/rmarken5/mini-score/service/internal/mlb/fetcher"
 	"github.com/rmarken5/mini-score/service/internal/nfl/logic/migrations"
 	nflfacade "github.com/rmarken5/mini-score/service/internal/nfl/logic/rest"
 	"github.com/rmarken5/mini-score/service/internal/rest/http/handlers"
@@ -34,7 +33,6 @@ const (
 	writeTimeout      = 30 * time.Second
 	idleTimeout       = 60 * time.Second
 	shutdownTimeout   = 10 * time.Second
-	mlbHTTPTimeout    = 15 * time.Second
 	readinessTimeout  = 2 * time.Second
 )
 
@@ -50,9 +48,6 @@ func init() {
 
 func main() {
 	logger := createLogger()
-	httpClient := &http.Client{Timeout: mlbHTTPTimeout}
-	fetch := fetcher.NewFetcher(httpClient)
-	mlbFacade := mlbfacade.NewScoreFacadeImpl(fetch, fetch)
 	db := internal.MustConnectDatabase(logger)
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -65,6 +60,7 @@ func main() {
 		logger.Fatal().Err(err).Msg("failed to apply database migrations")
 	}
 	cancelMigrate()
+	mlbFacade := mlbfacade.NewScoreFacade(logger, db)
 	nflFacade := nflfacade.NewScoreboardFacade(logger, db)
 
 	e := newRouter(logger, db, mlbFacade, nflFacade)

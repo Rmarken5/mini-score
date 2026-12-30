@@ -145,3 +145,30 @@ func TestFetcher_FetchScoreDays_ContextCancellation(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, context.Canceled), "expected context.Canceled, got %v", err)
 }
+
+func TestFetcher_FetchScoreRange_UsesRangeParamsAndMaps(t *testing.T) {
+	var gotStart, gotEnd, gotDate, gotHydrate string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotStart = r.URL.Query().Get("startDate")
+		gotEnd = r.URL.Query().Get("endDate")
+		gotDate = r.URL.Query().Get("date")
+		gotHydrate = r.URL.Query().Get("hydrate")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(hydratedScheduleResp)
+	}))
+	defer server.Close()
+
+	f := &Fetcher{apiURL: server.URL, httpClient: server.Client()}
+	scores, err := f.FetchScoreRange(context.Background(),
+		time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC),
+		time.Date(2024, time.July, 6, 0, 0, 0, 0, time.UTC),
+	)
+	require.NoError(t, err)
+	require.Len(t, scores, 2)
+	assert.Equal(t, "2024-07-04", gotStart)
+	assert.Equal(t, "2024-07-06", gotEnd)
+	assert.Empty(t, gotDate)
+	assert.Equal(t, "linescore,team", gotHydrate)
+	assert.Equal(t, 744834, scores[0].GamePk)
+	assert.Equal(t, 854284, scores[1].GamePk)
+}
