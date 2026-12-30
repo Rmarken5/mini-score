@@ -31,3 +31,6 @@ vendor/
 docker-compose.yml
 README.md
 Makefile
+
+# Mobile app (not part of the Go server/scheduler images)
+mobile/
