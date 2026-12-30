@@ -1,0 +1,10 @@
+.git
+.github
+bin/
+*.test
+*.out
+go.work
+vendor/
+**/*_test.go
+**/*_mock.go
+**/test-data/

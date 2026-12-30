@@ -27,3 +27,106 @@ jobs:
 
       - name: Vulnerability check
         run: make vuln
+
+  deploy:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AR_HOST: us-central1-docker.pkg.dev
+      AR_REPO: us-central1-docker.pkg.dev/small-biz-template/mini-score
+      CLOUD_RUN_SERVICE: mini-score
+      CLOUD_RUN_REGION: us-east4
+      GCE_INSTANCE: instance-1
+      GCE_ZONE: us-central1-a
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1029850161653/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: mini-score-deployer@small-biz-template.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "$AR_HOST" --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push service image
+        id: build-service
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: dockerfiles/service.Dockerfile
+          push: true
+          tags: |
+            ${{ env.AR_REPO }}/service:${{ github.sha }}
+            ${{ env.AR_REPO }}/service:latest
+          cache-from: type=gha,scope=service
+          cache-to: type=gha,mode=max,scope=service
+
+      - name: Build and push scheduler image
+        id: build-scheduler
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: dockerfiles/nflscheduler.Dockerfile
+          push: true
+          tags: |
+            ${{ env.AR_REPO }}/nflscheduler:${{ github.sha }}
+            ${{ env.AR_REPO }}/nflscheduler:latest
+          cache-from: type=gha,scope=scheduler
+          cache-to: type=gha,mode=max,scope=scheduler
+
+      - name: Deploy Cloud Run service
+        run: |
+          set -euo pipefail
+          gcloud run services update "$CLOUD_RUN_SERVICE" \
+            --region="$CLOUD_RUN_REGION" \
+            --image="$AR_REPO/service@${{ steps.build-service.outputs.digest }}" \
+            --quiet
+
+      - name: Update scheduler container on GCE
+        run: |
+          set -euo pipefail
+          IMAGE="$AR_REPO/nflscheduler@${{ steps.build-scheduler.outputs.digest }}"
+          export IMAGE
+          gcloud compute instances describe "$GCE_INSTANCE" --zone="$GCE_ZONE" --format=json > /tmp/instance.json
+          python3 - <<'PY'
+          import json, os, re
+
+          with open("/tmp/instance.json") as f:
+              data = json.load(f)
+          items = data.get("metadata", {}).get("items", [])
+          decl = next(
+              (item["value"] for item in items if item["key"] == "gce-container-declaration"),
+              None,
+          )
+          if not decl:
+              raise SystemExit("gce-container-declaration metadata not found on instance")
+
+          image = os.environ["IMAGE"]
+          pattern = re.compile(
+              r"(?m)^([ \t]*image:[ \t]*(?:>-[ \t]*\r?\n[ \t]*)?)(\S+)"
+          )
+          new_decl, count = pattern.subn(
+              lambda match: match.group(1) + image, decl, count=1
+          )
+          if count != 1:
+              raise SystemExit(
+                  f"expected one image line in gce-container-declaration, found {count}"
+              )
+          with open("/tmp/gce-container-declaration.yaml", "w") as f:
+              f.write(new_decl)
+          PY
+          gcloud compute instances add-metadata "$GCE_INSTANCE" \
+            --zone="$GCE_ZONE" \
+            --metadata-from-file gce-container-declaration=/tmp/gce-container-declaration.yaml \
+            --quiet
+          gcloud compute instances reset "$GCE_INSTANCE" --zone="$GCE_ZONE" --quiet
