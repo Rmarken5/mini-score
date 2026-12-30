@@ -19,6 +19,7 @@ type Game struct {
 }
 
 type FetchScoreResponse struct {
+	GamePk   int      `json:"-"`
 	LiveData LiveData `json:"liveData"`
 	GameData GameData `json:"gameData"`
 }

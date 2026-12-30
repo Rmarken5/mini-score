@@ -16,7 +16,10 @@ type ScoreboardFetcher interface {
 	FetchScoreDays(ctx context.Context, date time.Time) ([]FetchScoreResponse, error)
 }
 
-const fetchScoreDays = `%s/api/v1/schedule?sportId=1,51&date=%s&gameTypes=E,S,R,A,F,D,L,W&hydrate=linescore,team`
+const (
+	fetchScoreDays  = `%s/api/v1/schedule?sportId=1,51&date=%s&gameTypes=E,S,R,A,F,D,L,W&hydrate=linescore,team`
+	fetchScoreRange = `%s/api/v1/schedule?sportId=1,51&startDate=%s&endDate=%s&gameTypes=E,S,R,A,F,D,L,W&hydrate=linescore,team`
+)
 
 var easternLocation = func() *time.Location {
 	loc, err := time.LoadLocation("America/New_York")
@@ -63,29 +66,46 @@ type (
 func (f *Fetcher) FetchScoreDays(ctx context.Context, date time.Time) ([]FetchScoreResponse, error) {
 	dateStr := date.Format("2006-01-02")
 	url := fmt.Sprintf(fetchScoreDays, f.apiURL, dateStr)
+	return f.fetchScoreboard(ctx, url, dateStr)
+}
+
+// FetchScoreRange retrieves the hydrated schedule for all games between start
+// and end (inclusive dates, formatted as YYYY-MM-DD) in a single request.
+func (f *Fetcher) FetchScoreRange(ctx context.Context, start, end time.Time) ([]FetchScoreResponse, error) {
+	startStr := start.Format("2006-01-02")
+	endStr := end.Format("2006-01-02")
+	url := fmt.Sprintf(fetchScoreRange, f.apiURL, startStr, endStr)
+	return f.fetchScoreboard(ctx, url, startStr+".."+endStr)
+}
+
+func (f *Fetcher) fetchScoreboard(ctx context.Context, url, label string) ([]FetchScoreResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("creating scoreboard request for %s: %w", dateStr, err)
+		return nil, fmt.Errorf("creating scoreboard request for %s: %w", label, err)
 	}
 
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("error getting scoreboard for %s: %w", dateStr, err)
+		return nil, fmt.Errorf("error getting scoreboard for %s: %w", label, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code fetching scoreboard for %s: %s", dateStr, resp.Status)
+		return nil, fmt.Errorf("unexpected status code fetching scoreboard for %s: %s", label, resp.Status)
 	}
 
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("error reading scoreboard response for %s: %w", dateStr, err)
+		return nil, fmt.Errorf("error reading scoreboard response for %s: %w", label, err)
 	}
 
+	return parseHydratedSchedule(respBytes, label)
+}
+
+func parseHydratedSchedule(respBytes []byte, label string) ([]FetchScoreResponse, error) {
 	schedule := &hydratedScheduleResponse{}
 	if err := json.Unmarshal(respBytes, schedule); err != nil {
-		return nil, fmt.Errorf("error unmarshalling scoreboard response for %s: %w", dateStr, err)
+		return nil, fmt.Errorf("error unmarshalling scoreboard response for %s: %w", label, err)
 	}
 
 	results := make([]FetchScoreResponse, 0)
@@ -146,6 +166,7 @@ func mapHydratedGame(game hydratedScheduleGame) (FetchScoreResponse, bool) {
 	}
 
 	return FetchScoreResponse{
+		GamePk: game.GamePk,
 		LiveData: LiveData{
 			Linescore: linescore,
 		},

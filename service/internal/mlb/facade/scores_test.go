@@ -3,216 +3,213 @@ package facade
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/rmarken5/mini-score/service/internal/mlb/fetcher"
+	"github.com/rmarken5/mini-score/service/internal/mlb/repository"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-type fakeGameFetcher struct {
-	fetch func(ctx context.Context, date time.Time) ([]fetcher.Game, error)
+var (
+	_ ScoreFacade        = (*ScoreFacadeImpl)(nil)
+	_ CompactScoreFacade = (*ScoreFacadeImpl)(nil)
+)
+
+type fakeReader struct {
+	games          []repository.Game
+	innings        []repository.InningScore
+	listGamesErr   error
+	listInningsErr error
+	gamesCalled    bool
+	inningsCalled  bool
+	gotStart       time.Time
+	gotEnd         time.Time
 }
 
-func (f fakeGameFetcher) FetchGames(ctx context.Context, date time.Time) ([]fetcher.Game, error) {
-	return f.fetch(ctx, date)
+func (f *fakeReader) ListGames(_ context.Context, start, end time.Time) ([]repository.Game, error) {
+	f.gamesCalled = true
+	f.gotStart = start
+	f.gotEnd = end
+	return f.games, f.listGamesErr
 }
 
-type fakeScoreFetcher struct {
-	fetch func(ctx context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error)
+func (f *fakeReader) ListInnings(_ context.Context, start, end time.Time) ([]repository.InningScore, error) {
+	f.inningsCalled = true
+	f.gotStart = start
+	f.gotEnd = end
+	return f.innings, f.listInningsErr
 }
 
-func (f fakeScoreFetcher) FetchScore(ctx context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error) {
-	return f.fetch(ctx, game)
-}
-
-func testScore(home, away string, homeRuns, awayRuns int, gameTime time.Time) fetcher.FetchScoreResponse {
-	innings := make(fetcher.Innings, 9)
-	for i := range innings {
-		innings[i] = fetcher.Inning{Num: i + 1}
+func testGame(id, away, home, status, detail string, gameTime time.Time, awayScore, homeScore int) repository.Game {
+	return repository.Game{
+		ID:                   id,
+		GameTime:             gameTime,
+		StatusCode:           status,
+		DetailedState:        detail,
+		AwayTeam:             away,
+		HomeTeam:             home,
+		AwayScore:            awayScore,
+		HomeScore:            homeScore,
+		AwayHits:             5,
+		HomeHits:             7,
+		AwayErrors:           0,
+		HomeErrors:           1,
+		CurrentInning:        9,
+		CurrentInningOrdinal: "9th",
+		InningHalf:           "Top",
 	}
-	return fetcher.FetchScoreResponse{
-		LiveData: fetcher.LiveData{
-			Linescore: fetcher.Linescore{
-				CurrentInning:        9,
-				CurrentInningOrdinal: "9th",
-				InningHalf:           "Top",
-				Teams: fetcher.TeamStats{
-					Home: fetcher.TeamStat{Runs: homeRuns, Hits: 7, Errors: 1},
-					Away: fetcher.TeamStat{Runs: awayRuns, Hits: 5, Errors: 0},
-				},
-				Innings: innings,
-			},
-		},
-		GameData: fetcher.GameData{
-			Status: fetcher.GameStatus{StatusCode: "F", DetailedState: "Final"},
-			Teams: fetcher.Teams{
-				Home: fetcher.TeamData{Abbreviation: home, TeamName: home},
-				Away: fetcher.TeamData{Abbreviation: away, TeamName: away},
-			},
-			DateTime: fetcher.DateTime{DateTime: gameTime, Time: "1:05", AMPM: "PM"},
-		},
-	}
 }
 
-type ctxKey string
-
-func TestScoreFacadeImpl_ProcessScores_Success(t *testing.T) {
+func TestScoreFacadeImpl_ProcessScores_AndCompactFromDatabase(t *testing.T) {
 	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
-	later := date.Add(5 * time.Hour)
-	earlier := date.Add(2 * time.Hour)
-
-	gameFetcher := fakeGameFetcher{
-		fetch: func(ctx context.Context, gotDate time.Time) ([]fetcher.Game, error) {
-			assert.Equal(t, date, gotDate)
-			assert.Equal(t, "ctx-value", ctx.Value(ctxKey("k")))
-			return []fetcher.Game{
-				{GamePk: 2, Link: "/game/2"},
-				{GamePk: 1, Link: "/game/1"},
-			}, nil
+	finalTime := time.Date(2024, time.July, 4, 17, 5, 0, 0, time.UTC)
+	reader := &fakeReader{
+		games: []repository.Game{
+			testGame("2", "LAD", "SF", "F", "Final", finalTime.Add(3*time.Hour), 3, 2),
+			testGame("1", "NYM", "WSH", "F", "Final", finalTime, 0, 1),
+		},
+		innings: []repository.InningScore{
+			{GameID: "1", Half: "home", Inning: 2, Runs: 1},
+			{GameID: "1", Half: "away", Inning: 1, Runs: 0},
+			{GameID: "1", Half: "home", Inning: 1, Runs: 0},
+			{GameID: "2", Half: "away", Inning: 1, Runs: 3},
+			{GameID: "2", Half: "home", Inning: 1, Runs: 2},
 		},
 	}
-	scoreFetcher := fakeScoreFetcher{
-		fetch: func(ctx context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			assert.Equal(t, "ctx-value", ctx.Value(ctxKey("k")))
-			if game.GamePk == 2 {
-				return testScore("Zebras", "Aardvarks", 2, 1, later), nil
-			}
-			return testScore("Bears", "Cats", 4, 3, earlier), nil
-		},
-	}
+	facade := newScoreFacadeWithReader(zerolog.Nop(), reader)
 
-	facade := NewScoreFacadeImpl(gameFetcher, scoreFetcher)
-	ctx := context.WithValue(context.Background(), ctxKey("k"), "ctx-value")
-	out, err := ProcessScores(facade, ctx, date)
+	pretty, err := facade.ProcessScores(context.Background(), date)
 	require.NoError(t, err)
+	assert.Contains(t, pretty, "NYM")
+	assert.Contains(t, pretty, "WSH")
+	assert.Contains(t, pretty, "LAD")
+	assert.Contains(t, pretty, "SF")
+	// 2024-07-04 is EDT (UTC-4): the Eastern day runs 04:00Z to 04:00Z.
+	assert.True(t, reader.gotStart.Equal(time.Date(2024, time.July, 4, 4, 0, 0, 0, time.UTC)), "got start %s", reader.gotStart)
+	assert.True(t, reader.gotEnd.Equal(time.Date(2024, time.July, 5, 4, 0, 0, 0, time.UTC)), "got end %s", reader.gotEnd)
 
-	assert.Contains(t, out, "Jul, 04 2024")
-	assert.Contains(t, out, "Bears")
-	assert.Contains(t, out, "Zebras")
-	// Earlier game is rendered first.
-	assert.Less(t, strings.Index(out, "Bears"), strings.Index(out, "Zebras"))
-	assert.Less(t, strings.Index(out, "Cats"), strings.Index(out, "Aardvarks"))
-}
-
-func TestScoreFacadeImpl_ProcessScores_GameFetchError(t *testing.T) {
-	sentinel := errors.New("schedule unavailable")
-	facade := NewScoreFacadeImpl(
-		fakeGameFetcher{fetch: func(context.Context, time.Time) ([]fetcher.Game, error) {
-			return nil, sentinel
-		}},
-		fakeScoreFetcher{fetch: func(context.Context, fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			t.Fatal("score fetcher should not be called when game fetch fails")
-			return fetcher.FetchScoreResponse{}, nil
-		}},
-	)
-
-	out, err := facade.ProcessScores(context.Background(), time.Now())
-	require.Error(t, err)
-	assert.ErrorIs(t, err, sentinel)
-	assert.Empty(t, out)
-}
-
-func TestScoreFacadeImpl_ProcessScores_ScoreFetchErrorPropagated(t *testing.T) {
-	sentinel := errors.New("score unavailable")
-	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
-
-	facade := NewScoreFacadeImpl(
-		fakeGameFetcher{fetch: func(context.Context, time.Time) ([]fetcher.Game, error) {
-			return []fetcher.Game{
-				{GamePk: 1, Link: "/game/1"},
-				{GamePk: 2, Link: "/game/2"},
-			}, nil
-		}},
-		fakeScoreFetcher{fetch: func(_ context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			if game.GamePk == 2 {
-				return fetcher.FetchScoreResponse{}, sentinel
-			}
-			return testScore("Bears", "Cats", 4, 3, date), nil
-		}},
-	)
-
-	out, err := facade.ProcessScores(context.Background(), date)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, sentinel)
-	assert.Contains(t, err.Error(), "game 2")
-	assert.Empty(t, out, "failed fetch should not render a zero-value game")
-}
-
-func TestScoreFacadeImpl_ProcessScores_AllScoreFetchErrorsJoined(t *testing.T) {
-	errOne := errors.New("first failure")
-	errTwo := errors.New("second failure")
-	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
-
-	facade := NewScoreFacadeImpl(
-		fakeGameFetcher{fetch: func(context.Context, time.Time) ([]fetcher.Game, error) {
-			return []fetcher.Game{
-				{GamePk: 1, Link: "/game/1"},
-				{GamePk: 2, Link: "/game/2"},
-			}, nil
-		}},
-		fakeScoreFetcher{fetch: func(_ context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			if game.GamePk == 1 {
-				return fetcher.FetchScoreResponse{}, errOne
-			}
-			return fetcher.FetchScoreResponse{}, errTwo
-		}},
-	)
-
-	out, err := facade.ProcessScores(context.Background(), date)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, errOne)
-	assert.ErrorIs(t, err, errTwo)
-	assert.Empty(t, out)
-}
-
-func TestScoreFacadeImpl_ProcessScores_ConcurrentFetches(t *testing.T) {
-	const gameCount = 50
-	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
-
-	games := make([]fetcher.Game, gameCount)
-	for i := range games {
-		games[i] = fetcher.Game{GamePk: i + 1, Link: fmt.Sprintf("/game/%d", i+1)}
-	}
-
-	var fetchCalls atomic.Int64
-	facade := NewScoreFacadeImpl(
-		fakeGameFetcher{fetch: func(context.Context, time.Time) ([]fetcher.Game, error) {
-			return games, nil
-		}},
-		fakeScoreFetcher{fetch: func(_ context.Context, game fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			fetchCalls.Add(1)
-			t := date.Add(time.Duration(game.GamePk) * time.Minute)
-			return testScore(fmt.Sprintf("Home%02d", game.GamePk), fmt.Sprintf("Away%02d", game.GamePk), game.GamePk, 0, t), nil
-		}},
-	)
-
-	out, err := facade.ProcessScores(context.Background(), date)
+	compact, err := facade.ProcessScoresCompact(context.Background(), date)
 	require.NoError(t, err)
-	assert.EqualValues(t, gameCount, fetchCalls.Load())
-	for i := 1; i <= gameCount; i++ {
-		assert.Contains(t, out, fmt.Sprintf("Home%02d", i))
-		assert.Contains(t, out, fmt.Sprintf("Away%02d", i))
-	}
+	assert.Equal(t, "Jul, 04 2024\nNYM@WSH 0-1 Final\nLAD@SF 3-2 Final\n", compact)
+	assert.Less(t, indexOf(compact, "NYM@WSH"), indexOf(compact, "LAD@SF"))
 }
 
-func TestScoreFacadeImpl_ProcessScores_NoGames(t *testing.T) {
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestScoreFacadeImpl_CompactLiveAndScheduled(t *testing.T) {
 	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
-	facade := NewScoreFacadeImpl(
-		fakeGameFetcher{fetch: func(context.Context, time.Time) ([]fetcher.Game, error) {
-			return nil, nil
-		}},
-		fakeScoreFetcher{fetch: func(context.Context, fetcher.Game) (fetcher.FetchScoreResponse, error) {
-			t.Fatal("score fetcher should not be called when there are no games")
-			return fetcher.FetchScoreResponse{}, nil
-		}},
-	)
+	liveTime := time.Date(2024, time.July, 4, 18, 0, 0, 0, time.UTC)
+	scheduledTime := time.Date(2024, time.July, 4, 23, 5, 0, 0, time.UTC)
+	live := testGame("10", "MIA", "PHI", "I", "In Progress", liveTime, 2, 3)
+	live.CurrentInning = 7
+	live.CurrentInningOrdinal = "7th"
+	live.InningHalf = "Top"
+	scheduled := testGame("11", "BOS", "NYY", "S", "Scheduled", scheduledTime, 0, 0)
+	scheduled.CurrentInning = 0
+	scheduled.CurrentInningOrdinal = ""
+	scheduled.InningHalf = ""
+
+	reader := &fakeReader{games: []repository.Game{live, scheduled}}
+	facade := newScoreFacadeWithReader(zerolog.Nop(), reader)
+
+	compact, err := facade.ProcessScoresCompact(context.Background(), date)
+	require.NoError(t, err)
+	assert.Equal(t, "Jul, 04 2024\nMIA@PHI 2-3 Top 7th\nBOS@NYY 0-0 7:05 PM\n", compact)
+}
+
+func TestScoreFacadeImpl_NoGames(t *testing.T) {
+	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
+	reader := &fakeReader{}
+	facade := newScoreFacadeWithReader(zerolog.Nop(), reader)
 
 	out, err := facade.ProcessScores(context.Background(), date)
 	require.NoError(t, err)
 	assert.Contains(t, out, "Jul, 04 2024")
+	assert.False(t, reader.inningsCalled, "innings should not be queried when there are no games")
+
+	compact, err := facade.ProcessScoresCompact(context.Background(), date)
+	require.NoError(t, err)
+	assert.Equal(t, "Jul, 04 2024\n", compact)
+}
+
+func TestScoreFacadeImpl_ErrorsPropagate(t *testing.T) {
+	date := time.Date(2024, time.July, 4, 0, 0, 0, 0, time.UTC)
+
+	t.Run("list games", func(t *testing.T) {
+		sentinel := errors.New("db down")
+		facade := newScoreFacadeWithReader(zerolog.Nop(), &fakeReader{listGamesErr: sentinel})
+		_, err := facade.ProcessScores(context.Background(), date)
+		require.ErrorIs(t, err, sentinel)
+		_, err = facade.ProcessScoresCompact(context.Background(), date)
+		require.ErrorIs(t, err, sentinel)
+	})
+
+	t.Run("list innings", func(t *testing.T) {
+		sentinel := errors.New("innings down")
+		reader := &fakeReader{
+			games:          []repository.Game{testGame("1", "NYM", "WSH", "F", "Final", time.Date(2024, time.July, 4, 17, 5, 0, 0, time.UTC), 0, 1)},
+			listInningsErr: sentinel,
+		}
+		facade := newScoreFacadeWithReader(zerolog.Nop(), reader)
+		_, err := facade.ProcessScores(context.Background(), date)
+		require.ErrorIs(t, err, sentinel)
+	})
+}
+
+func TestScoreFromGame_BuildsOrderedInningsAndStats(t *testing.T) {
+	gameTime := time.Date(2024, time.July, 4, 17, 5, 0, 0, time.UTC)
+	game := testGame("99", "NYM", "WSH", "I", "In Progress", gameTime, 2, 3)
+	game.CurrentInning = 3
+	game.CurrentInningOrdinal = "3rd"
+	game.InningHalf = "Bottom"
+	innings := []repository.InningScore{
+		{GameID: "99", Half: "home", Inning: 3, Runs: 2},
+		{GameID: "99", Half: "away", Inning: 1, Runs: 1},
+		{GameID: "99", Half: "away", Inning: 3, Runs: 1},
+		{GameID: "99", Half: "home", Inning: 1, Runs: 1},
+		{GameID: "99", Half: "home", Inning: 2, Runs: 0},
+		{GameID: "99", Half: "away", Inning: 2, Runs: 0},
+	}
+
+	score := scoreFromGame(game, innings)
+	assert.Equal(t, 99, score.GamePk)
+	assert.Equal(t, "NYM", score.GameData.Teams.Away.Abbreviation)
+	assert.Equal(t, "WSH", score.GameData.Teams.Home.Abbreviation)
+	assert.Equal(t, "1:05", score.GameData.DateTime.Time)
+	assert.Equal(t, "PM", score.GameData.DateTime.AMPM)
+	assert.Equal(t, "I", score.GameData.Status.StatusCode)
+	assert.Equal(t, "In Progress", score.GameData.Status.DetailedState)
+	assert.Equal(t, 3, score.LiveData.Linescore.CurrentInning)
+	assert.Equal(t, "3rd", score.LiveData.Linescore.CurrentInningOrdinal)
+	assert.Equal(t, "Bottom", score.LiveData.Linescore.InningHalf)
+	assert.Equal(t, 2, score.LiveData.Linescore.Teams.Away.Runs)
+	assert.Equal(t, 3, score.LiveData.Linescore.Teams.Home.Runs)
+	assert.Equal(t, 5, score.LiveData.Linescore.Teams.Away.Hits)
+	assert.Equal(t, 7, score.LiveData.Linescore.Teams.Home.Hits)
+	require.Len(t, score.LiveData.Linescore.Innings, 3)
+	assert.Equal(t, []int{1, 2, 3}, []int{
+		score.LiveData.Linescore.Innings[0].Num,
+		score.LiveData.Linescore.Innings[1].Num,
+		score.LiveData.Linescore.Innings[2].Num,
+	})
+	assert.Equal(t, 1, score.LiveData.Linescore.Innings[0].Away.Runs)
+	assert.Equal(t, 1, score.LiveData.Linescore.Innings[0].Home.Runs)
+	assert.Equal(t, 0, score.LiveData.Linescore.Innings[1].Away.Runs)
+	assert.Equal(t, 2, score.LiveData.Linescore.Innings[2].Home.Runs)
+}
+
+func TestMLBDayWindow_UsesEasternCalendarDay(t *testing.T) {
+	// January is EST (UTC-5).
+	start, end := mlbDayWindow(time.Date(2024, time.January, 15, 0, 0, 0, 0, time.UTC))
+	assert.True(t, start.Equal(time.Date(2024, time.January, 15, 5, 0, 0, 0, time.UTC)), "got start %s", start)
+	assert.True(t, end.Equal(time.Date(2024, time.January, 16, 5, 0, 0, 0, time.UTC)), "got end %s", end)
 }

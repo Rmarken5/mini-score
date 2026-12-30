@@ -16,9 +16,9 @@ import (
 func TestLoadMigrationsEmbedded(t *testing.T) {
 	migs, err := embeddedMigrations()
 	require.NoError(t, err)
-	require.Len(t, migs, 5)
+	require.Len(t, migs, 6)
 
-	wantVersions := []string{"000001_first", "000002_second", "000003_third", "000004_indexes", "000005_unique_team_abbreviation"}
+	wantVersions := []string{"000001_first", "000002_second", "000003_third", "000004_indexes", "000005_unique_team_abbreviation", "000006_mlb_tables"}
 	gotVersions := make([]string, len(migs))
 	for i, m := range migs {
 		gotVersions[i] = m.Version
@@ -34,6 +34,8 @@ func TestLoadMigrationsEmbedded(t *testing.T) {
 
 	assert.Contains(t, migs[3].SQL, "CREATE INDEX IF NOT EXISTS idx_game_game_time")
 	assert.Contains(t, migs[4].SQL, "CREATE UNIQUE INDEX IF NOT EXISTS idx_team_abbreviation_unique")
+	assert.Contains(t, migs[5].SQL, "CREATE TABLE IF NOT EXISTS mlb_game")
+	assert.Contains(t, migs[5].SQL, "CREATE TABLE IF NOT EXISTS mlb_inning_score")
 }
 
 func TestLoadMigrationsSortsAndExcludesDown(t *testing.T) {
