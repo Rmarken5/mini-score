@@ -3,10 +3,19 @@ Web application that serves text based sport scores to clients.
 
 Endpoints:
 - `GET /` - directory page
-- `GET /mlb` or `GET /mlb/{YYYY-MM-DD}` - MLB scores
-- `GET /nfl` or `GET /nfl/{YYYY-MM-DD}` - NFL scoreboard for the Tuesday–Monday week containing the date
+- `GET /mlb` or `GET /mlb/{YYYY-MM-DD}` - MLB scores (pretty grid by default; `?format=compact` renders one line per game)
+- `GET /nfl` or `GET /nfl/{YYYY-MM-DD}` - NFL scoreboard for the Tuesday–Monday week containing the date (pretty grid by default; `?format=compact` renders one line per game)
 - `GET /health` - liveness probe
 - `GET /readyz` - readiness probe
+
+Compact output prints the date header first, then one line per game in the
+form `AWAY@HOME AWAY-HOME STATUS`, for example:
+
+```text
+BAL@CIN 0-0 Thu, 8:15 PM
+```
+
+An unsupported `format` value returns `400 Bad Request`.
 
 ## Quickstart (Docker Compose)
 
@@ -29,6 +38,27 @@ make compose-down    # stop and remove containers (keeps the db volume)
 
 Containers run as a non-root `app` user.
 
+## Architecture & performance
+
+- **NFL ingestion:** a single batch poller worker (env `NFL_POLL_INTERVAL`,
+  default `10s`) fetches one ESPN scoreboard per tick from
+  `site.api.espn.com`, updates only changed games in Postgres, and fetches
+  per-game summary linescores only when a game's total score changes.
+- **NFL HTTP:** the HTTP service only reads Postgres and caches rendered
+  scoreboards briefly (env `NFL_SCOREBOARD_CACHE_TTL`, default `2s`).
+- **MLB:** a bulk hydrated schedule fetch (`hydrate=linescore,team`) with an
+  in-process TTL cache (env `MLB_CACHE_TTL`, default `10s`), request
+  coalescing, and stale-on-error fallback replaces per-request N+1 live-feed
+  fetching.
+- **HTTP delivery:** responses carry `ETag` and honor `If-None-Match` with
+  `304 Not Modified`. `Cache-Control` uses a long cache lifetime for past
+  dates/weeks and `max-age=5, stale-while-revalidate=25` for current/future
+  dates. Responses are gzipped with a 256-byte minimum threshold and include
+  `Vary: User-Agent`.
+- **Database pool:** connection pool size and lifetime are tunable per
+  instance (see Configuration) to stay within serverless Postgres connection
+  limits on Cloud Run.
+
 ## Development
 
 Requires Go (see `go.mod` for the minimum and toolchain versions).
@@ -38,6 +68,7 @@ make tools      # install pinned golangci-lint and govulncheck into ./bin
 make check      # gofmt, go vet, golangci-lint, and unit tests
 make vuln       # govulncheck against the Go vulnerability database
 make test       # run unit tests
+make bench      # run Go benchmarks with allocation stats
 ```
 
 Individual analysis steps are also available: `make fmt`, `make fmt-check`,
@@ -48,6 +79,18 @@ Individual analysis steps are also available: `make fmt`, `make fmt-check`,
 Required environment variables: `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `POSTGRES_DATABASE`, `POSTGRES_HOST`, `POSTGRES_PORT`, and
 `POSTGRES_SSL_MODE`.
+
+Optional database pool settings:
+
+- `DB_MAX_OPEN_CONNS` - maximum open connections per instance (default `10`)
+- `DB_MAX_IDLE_CONNS` - maximum idle connections (default same as `DB_MAX_OPEN_CONNS`)
+- `DB_CONN_MAX_LIFETIME` - connection lifetime as a Go duration (default `5m`)
+
+Optional service settings:
+
+- `NFL_POLL_INTERVAL` - NFL batch poller interval (default `10s`)
+- `NFL_SCOREBOARD_CACHE_TTL` - rendered NFL scoreboard cache TTL (default `2s`)
+- `MLB_CACHE_TTL` - MLB schedule cache TTL (default `10s`)
 
 The HTTP server listens on `:8080` by default. Set `ADDR` (for example
 `ADDR=:9090`) to override the listen address, or set `PORT` (for example

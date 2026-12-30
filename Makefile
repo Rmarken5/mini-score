@@ -44,6 +44,10 @@ vuln: $(GOVULNCHECK)
 test:
 	$(GO) test ./...
 
+.PHONY: bench
+bench:
+	$(GO) test -run '^$$' -bench . -benchmem ./...
+
 .PHONY: check
 check: fmt-check vet lint test
 
