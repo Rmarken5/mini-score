@@ -62,7 +62,10 @@ func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
 
 	var weeks BySeasonType
 	matches := regex.FindAllStringSubmatch(flatString, -1)
-	match := matches[(len(matches))-1:][0]
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("unable to find weeks in schedule")
+	}
+	match := matches[len(matches)-1]
 	if len(match) > 1 {
 		err = json.Unmarshal([]byte(match[1]), &weeks)
 		if err != nil {
@@ -70,7 +73,9 @@ func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
 		}
 	}
 
-	weeks = weeks[len(weeks)-27:]
+	if len(weeks) > 27 {
+		weeks = weeks[len(weeks)-27:]
+	}
 	sort.Sort(weeks)
 
 	return weeks, nil
@@ -183,11 +188,29 @@ func jsonStringFirstIndex(word, html string) string {
 
 func jsonStringLastIndex(word, html string) string {
 
-	str := html[strings.LastIndex(html, word)+len(word):]
+	idx := strings.LastIndex(html, word)
+	if idx == -1 {
+		return ""
+	}
+	str := html[idx+len(word):]
+	return extractJSONObject(str)
+
+}
+
+// extractJSONObject returns the first balanced {...} object found in str,
+// skipping any whitespace or other characters before the opening brace.
+func extractJSONObject(str string) string {
 	cnt := 0
+	started := false
 	strB := strings.Builder{}
 
 	for _, b := range str {
+		if !started {
+			if b != '{' {
+				continue
+			}
+			started = true
+		}
 		strB.WriteRune(b)
 		switch b {
 		case '{':
