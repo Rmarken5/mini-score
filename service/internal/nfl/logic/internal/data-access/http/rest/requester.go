@@ -1,20 +1,26 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/rs/zerolog"
 	"net/http"
+	"net/url"
+
+	"github.com/rs/zerolog"
 )
 
 const (
-	scoreboardURL = "https://cdn.espn.com/core/nfl/scoreboard?xhr=1&limit=50"
+	scoreboardURL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+	summaryURL    = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event="
 )
 
 //go:generate mockgen -destination ./schedule_requestor_mock.go -package rest . Requester
 type (
 	Requester interface {
 		GetScoreboard() (ScoreboardResponse, error)
+		GetScoreboardContext(ctx context.Context) (ScoreboardResponse, error)
+		GetGameSummary(ctx context.Context, eventID string) (SummaryResponse, error)
 	}
 	RequesterImpl struct {
 		logger     zerolog.Logger
@@ -31,13 +37,43 @@ func NewRequester(logger zerolog.Logger, httpClient *http.Client) *RequesterImpl
 }
 
 func (r *RequesterImpl) GetScoreboard() (ScoreboardResponse, error) {
-	logger := r.logger.With().Str("method", "GetScoreboard").Logger()
-	logger.Info().Msgf("getting scoreboard")
+	return r.GetScoreboardContext(context.Background())
+}
 
-	resp, err := r.httpClient.Get(scoreboardURL)
-	if err != nil {
-		logger.Error().Err(err).Msgf("while making request to: %s", scoreboardURL)
+func (r *RequesterImpl) GetScoreboardContext(ctx context.Context) (ScoreboardResponse, error) {
+	var scoreboardResp ScoreboardResponse
+	if err := r.getJSON(ctx, "GetScoreboard", scoreboardURL, &scoreboardResp); err != nil {
 		return ScoreboardResponse{}, err
+	}
+	return scoreboardResp, nil
+}
+
+func (r *RequesterImpl) GetGameSummary(ctx context.Context, eventID string) (SummaryResponse, error) {
+	var summaryResp SummaryResponse
+	if eventID == "" {
+		return SummaryResponse{}, fmt.Errorf("event id is required")
+	}
+	target := summaryURL + url.QueryEscape(eventID)
+	if err := r.getJSON(ctx, "GetGameSummary", target, &summaryResp); err != nil {
+		return SummaryResponse{}, err
+	}
+	return summaryResp, nil
+}
+
+func (r *RequesterImpl) getJSON(ctx context.Context, method, target string, dest any) error {
+	logger := r.logger.With().Str("method", method).Logger()
+	logger.Debug().Str("url", target).Msg("requesting ESPN API")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		logger.Error().Err(err).Str("url", target).Msg("unable to create request")
+		return fmt.Errorf("unable to create request for %s: %w", target, err)
+	}
+
+	resp, err := r.httpClient.Do(req)
+	if err != nil {
+		logger.Error().Err(err).Str("url", target).Msg("request failed")
+		return fmt.Errorf("unable to request %s: %w", target, err)
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -46,15 +82,14 @@ func (r *RequesterImpl) GetScoreboard() (ScoreboardResponse, error) {
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		logger.Error().Msgf("status code %d while making request to %s", resp.StatusCode, scoreboardURL)
-		return ScoreboardResponse{}, fmt.Errorf("cannot continue. response code: %d", resp.StatusCode)
+		logger.Error().Int("status", resp.StatusCode).Str("url", target).Msg("unexpected response status")
+		return fmt.Errorf("cannot continue. response code: %d", resp.StatusCode)
 	}
 
-	var scoreboardResp ScoreboardResponse
-	if err := json.NewDecoder(resp.Body).Decode(&scoreboardResp); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(dest); err != nil {
 		logger.Error().Err(err).Msg("while decoding response")
-		return ScoreboardResponse{}, err
+		return fmt.Errorf("while decoding response from %s: %w", target, err)
 	}
 
-	return scoreboardResp, nil
+	return nil
 }

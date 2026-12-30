@@ -130,7 +130,8 @@ func newRouter(logger zerolog.Logger, db *sqlx.DB, mlbFacade mlbfacade.ScoreFaca
 	e.Use(middleware.Recover())
 	e.Use(agent.HandleUserAgent)
 	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
-		Level: 5,
+		Level:     5,
+		MinLength: 256,
 	}))
 
 	s := handlers.NewServer(mlbFacade, nflFacade)
@@ -183,6 +184,11 @@ func requestLogger(logger zerolog.Logger) echo.MiddlewareFunc {
 				}
 			}
 
+			path := c.Request().URL.Path
+			if (path == "/health" || path == "/readyz") && err == nil && status >= http.StatusOK && status < http.StatusMultipleChoices {
+				return nil
+			}
+
 			var event *zerolog.Event
 			switch {
 			case status >= http.StatusInternalServerError:
@@ -198,7 +204,7 @@ func requestLogger(logger zerolog.Logger) echo.MiddlewareFunc {
 			event.
 				Str("request_id", c.Response().Header().Get(echo.HeaderXRequestID)).
 				Str("method", c.Request().Method).
-				Str("path", c.Request().URL.Path).
+				Str("path", path).
 				Int("status", status).
 				Dur("latency", time.Since(start)).
 				Str("remote_ip", c.RealIP()).

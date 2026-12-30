@@ -23,15 +23,15 @@ const getTeamByAbvStatement = `SELECT ID, NAME, ABBREVIATION, CREATED_AT, UPDATE
 
 func (t *TeamDAOImpl) GetTeamByAbv(abbv string) (*Team, error) {
 	logger := t.logger.With().Str("method", "GetTeamByAbv").Logger()
-	logger.Info().Msgf("getting team for: %s", abbv)
+	logger.Debug().Msgf("getting team for: %s", abbv)
 	team := &Team{}
 	err := t.db.Get(team, getTeamByAbvStatement, abbv)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No team for %s, %s", abbv, err)
+			logger.Debug().Msgf("No team for %s, %s", abbv, err)
 			return nil, errors.Join(err, ErrNoTeam)
 		}
-		logger.Info().Msgf("sql error: %s", err)
+		logger.Debug().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
 	}
 
@@ -42,15 +42,15 @@ const getAllTeamsStmt = `SELECT ID, NAME, ABBREVIATION, CREATED_AT, UPDATED_AT, 
 
 func (t *TeamDAOImpl) GetAllTeams() ([]*Team, error) {
 	logger := t.logger.With().Str("method", "GetAllTeams").Logger()
-	logger.Info().Msg("getting all teams")
+	logger.Debug().Msg("getting all teams")
 	var teams []*Team
 	err := t.db.Select(&teams, getAllTeamsStmt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			logger.Info().Msgf("No teams %s", err)
+			logger.Debug().Msgf("No teams %s", err)
 			return nil, errors.Join(err, ErrNoTeam)
 		}
-		logger.Info().Msgf("sql error: %s", err)
+		logger.Debug().Msgf("sql error: %s", err)
 		return nil, errors.Join(err, ErrSqlError)
 	}
 

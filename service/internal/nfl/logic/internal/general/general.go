@@ -50,3 +50,11 @@ func EndTime(t time.Time) time.Time {
 
 	return end.UTC()
 }
+
+// NextEasternMidnight returns the next midnight in the NFL timezone
+// (America/New_York) strictly after t.
+func NextEasternMidnight(t time.Time) time.Time {
+	local := t.In(easternLocation)
+	next := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, easternLocation)
+	return next
+}

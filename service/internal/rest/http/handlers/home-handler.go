@@ -33,5 +33,5 @@ func (h *IndexHandler) ServeHTTP(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError).SetInternal(err)
 	}
 
-	return c.Blob(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+	return writeCachedResponse(c, "text/html; charset=utf-8", buf.Bytes(), cacheControlIndex, "index")
 }
