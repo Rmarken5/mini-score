@@ -43,7 +43,7 @@ func doGetOnce(client *http.Client, url string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, true, fmt.Errorf("unable to make request for %s: %w", url, err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	bytes, err := io.ReadAll(res.Body)
 	if err != nil {
