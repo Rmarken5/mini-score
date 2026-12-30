@@ -13,6 +13,8 @@ import (
 //go:embed templates/game-time.gotmpl
 var gtTemplate embed.FS
 
+var gameTimeTemplate = template.Must(template.ParseFS(gtTemplate, "templates/game-time.gotmpl"))
+
 var layout = "Jan, 02 2006"
 
 type (
@@ -120,14 +122,9 @@ func (p *Painter) Write(scores []*fetcher.FetchScoreResponse) (string, error) {
 		sb.Write([]byte("\n"))
 	}
 
-	file, err := template.ParseFS(gtTemplate, "templates/game-time.gotmpl")
-	if err != nil {
-		return "", err
-	}
-
 	buff := bytes.NewBuffer(nil)
 
-	err = file.Execute(buff, struct {
+	err := gameTimeTemplate.Execute(buff, struct {
 		Time  string
 		Games string
 	}{
