@@ -43,12 +43,12 @@ func (f *Fetcher) FetchGames(time time.Time) ([]Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error getting games for %s:  %w ", date, err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("error unmarshalling response:  %w ", err)
 	}
-	defer resp.Body.Close()
 
 	gamesModel := &FetchGamesResponse{}
 	err = json.Unmarshal(respBytes, gamesModel)
@@ -77,12 +77,12 @@ func (f *Fetcher) FetchScore(game Game) (FetchScoreResponse, error) {
 	if err != nil {
 		return FetchScoreResponse{}, err
 	}
+	defer func() { _ = response.Body.Close() }()
 
 	responseBytes, err := io.ReadAll(response.Body)
 	if err != nil {
 		return FetchScoreResponse{}, err
 	}
-	defer response.Body.Close()
 
 	responseScore := &FetchScoreResponse{}
 	err = json.Unmarshal(responseBytes, responseScore)

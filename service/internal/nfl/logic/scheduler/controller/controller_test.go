@@ -73,7 +73,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -178,7 +178,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -283,7 +283,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -389,7 +389,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -495,7 +495,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -598,7 +598,7 @@ func TestLogic_KeepScheduleSynchronized(t *testing.T) {
 						Text:  uuid.NewString(),
 						Label: uuid.NewString(),
 						StartDate: scraper.CustomTime{
-							time.Now(),
+							Time: time.Now(),
 						},
 						EndDate: scraper.CustomTime{
 							Time: time.Now(),
@@ -885,7 +885,7 @@ func TestLogic_UpdateGame(t *testing.T) {
 			if tc.haveLogic != nil {
 				logic = tc.haveLogic(mockRepo)
 			}
-			logic.updateGameQuarterScore(tc.haveGameInfo)
+			assert.NoError(t, logic.updateGameQuarterScore(tc.haveGameInfo))
 		})
 	}
 

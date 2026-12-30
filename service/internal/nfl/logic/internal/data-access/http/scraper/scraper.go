@@ -43,6 +43,7 @@ func (s *Scraper) FetchSchedule() (BySeasonType, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unable to make request for %s: %w", url, err)
 	}
+	defer func() { _ = res.Body.Close() }()
 
 	bytes, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -109,12 +110,12 @@ func (s *Scraper) FetchGamesForWeek(week Week) (Games, error) {
 	if err != nil {
 		return Games(nil), fmt.Errorf("unable to make request for %s: %w", url, err)
 	}
+	defer func() { _ = res.Body.Close() }()
 
 	bytes, err := io.ReadAll(res.Body)
 	if err != nil {
 		return Games(nil), fmt.Errorf("unable to read bytes from request %s: %w", url, err)
 	}
-	res.Body.Close()
 	return findGamesFromBytes(bytes)
 }
 func findGamesFromBytes(bArr []byte) (Games, error) {
@@ -141,6 +142,7 @@ func (s *Scraper) FetchGameInfo(gameID string) (GameInfo, error) {
 	if err != nil {
 		return GameInfo{}, fmt.Errorf("unable to make request for %s: %w", url, err)
 	}
+	defer func() { _ = res.Body.Close() }()
 
 	bytes, err := io.ReadAll(res.Body)
 	if err != nil {

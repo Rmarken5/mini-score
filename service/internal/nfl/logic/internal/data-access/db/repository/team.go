@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"github.com/jmoiron/sqlx"
 	"github.com/rs/zerolog"
 )
@@ -25,14 +26,12 @@ func (t *TeamDAOImpl) GetTeamByAbv(abbv string) (*Team, error) {
 	team := &Team{}
 	err := t.db.Get(team, getTeamByAbvStatement, abbv)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			t.logger.Printf("No team for %s, %s", abbv, err)
 			return nil, ErrNoTeam
-		default:
-			t.logger.Printf("sql error: %s", err)
-			return nil, ErrSqlError
 		}
+		t.logger.Printf("sql error: %s", err)
+		return nil, ErrSqlError
 	}
 
 	return team, nil
@@ -45,14 +44,12 @@ func (t *TeamDAOImpl) GetAllTeams() ([]*Team, error) {
 	var teams []*Team
 	err := t.db.Select(&teams, getAllTeamsStmt)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			t.logger.Printf("No teams %s", err)
 			return nil, ErrNoTeam
-		default:
-			t.logger.Printf("sql error: %s", err)
-			return nil, ErrSqlError
 		}
+		t.logger.Printf("sql error: %s", err)
+		return nil, ErrSqlError
 	}
 
 	return teams, nil

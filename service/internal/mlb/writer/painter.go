@@ -89,7 +89,7 @@ func (p *Painter) Write(scores []*fetcher.FetchScoreResponse) (string, error) {
 	sb := strings.Builder{}
 
 	for i := 0; i < p.Games; i += p.lineLength {
-		var limit int = p.lineLength
+		limit := p.lineLength
 		if p.Games < i+p.lineLength {
 			limit = p.lineLength - ((i + p.lineLength) - p.Games)
 		}

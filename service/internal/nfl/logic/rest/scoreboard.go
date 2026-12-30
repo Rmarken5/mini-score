@@ -119,7 +119,7 @@ func getScoresForTeam(gameID, teamName string, quarterScores []repository.GameTe
 func (s Scores) PrintScoreboard(writer io.Writer, scoresDate time.Time, scoresPerLine int) error {
 	sb := strings.Builder{}
 
-	sb.WriteString(fmt.Sprintf("%s\n", scoresDate.Format(headingTimeFormat)))
+	fmt.Fprintf(&sb, "%s\n", scoresDate.Format(headingTimeFormat))
 	for i := 0; i < len(s); {
 		diff := 0
 		if scoresPerLine+i >= len(s) {
@@ -165,22 +165,22 @@ func (s Scores) PrintScoreboard(writer io.Writer, scoresDate time.Time, scoresPe
 
 func (s score) buildQuarterLine() string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf("* %-3s", "Q"))
-	for i, _ := range s.awayTeam.scores {
-		sb.WriteString(fmt.Sprintf("%3d", i+1))
+	fmt.Fprintf(&sb, "* %-3s", "Q")
+	for i := range s.awayTeam.scores {
+		fmt.Fprintf(&sb, "%3d", i+1)
 	}
-	sb.WriteString(fmt.Sprintf("%5s", ""))
+	fmt.Fprintf(&sb, "%5s", "")
 	var gapSize = 2
 	if len(s.awayTeam.scores)%2 == 0 {
 		gapSize = 3
 	}
-	sb.WriteString(fmt.Sprintf("%"+strconv.Itoa(gapSize)+"s", "*"))
+	fmt.Fprintf(&sb, "%"+strconv.Itoa(gapSize)+"s", "*")
 	return sb.String()
 }
 
 func (s score) buildAwayLine() string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf("* %-3s", s.awayTeam.name))
+	fmt.Fprintf(&sb, "* %-3s", s.awayTeam.name)
 	var currentScore int
 	for _, val := range s.awayTeam.scores {
 		iVal, err := strconv.Atoi(val)
@@ -189,20 +189,20 @@ func (s score) buildAwayLine() string {
 			// TODO log
 		}
 		currentScore += iVal
-		sb.WriteString(fmt.Sprintf("%3d", iVal))
+		fmt.Fprintf(&sb, "%3d", iVal)
 	}
-	sb.WriteString(fmt.Sprintf("%5d", currentScore))
+	fmt.Fprintf(&sb, "%5d", currentScore)
 	var gapSize = 2
 	if len(s.awayTeam.scores)%2 == 0 {
 		gapSize = 3
 	}
-	sb.WriteString(fmt.Sprintf("%"+strconv.Itoa(gapSize)+"s", "*"))
+	fmt.Fprintf(&sb, "%"+strconv.Itoa(gapSize)+"s", "*")
 	return sb.String()
 }
 
 func (s score) buildHomeLine() string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf("* %-3s", s.homeTeam.name))
+	fmt.Fprintf(&sb, "* %-3s", s.homeTeam.name)
 	var currentScore int
 	for _, val := range s.homeTeam.scores {
 		iVal, err := strconv.Atoi(val)
@@ -211,29 +211,29 @@ func (s score) buildHomeLine() string {
 			// TODO log
 		}
 		currentScore += iVal
-		sb.WriteString(fmt.Sprintf("%3d", iVal))
+		fmt.Fprintf(&sb, "%3d", iVal)
 	}
-	sb.WriteString(fmt.Sprintf("%5d", currentScore))
+	fmt.Fprintf(&sb, "%5d", currentScore)
 	var gapSize = 2
 	if len(s.homeTeam.scores)%2 == 0 {
 		gapSize = 3
 	}
-	sb.WriteString(fmt.Sprintf("%"+strconv.Itoa(gapSize)+"s", "*"))
+	fmt.Fprintf(&sb, "%"+strconv.Itoa(gapSize)+"s", "*")
 	return sb.String()
 }
 
 func (s score) buildGameClockLine() string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf("* Q%-2s", s.quarter))
+	fmt.Fprintf(&sb, "* Q%-2s", s.quarter)
 
 	lineLen := 3*len(s.homeTeam.scores) + 5
-	sb.WriteString(fmt.Sprintf("%"+strconv.Itoa(lineLen)+"s", s.gameClock))
+	fmt.Fprintf(&sb, "%"+strconv.Itoa(lineLen)+"s", s.gameClock)
 
 	var gapSize = 2
 	if len(s.homeTeam.scores)%2 == 0 {
 		gapSize = 3
 	}
-	sb.WriteString(fmt.Sprintf("%"+strconv.Itoa(gapSize)+"s", "*"))
+	fmt.Fprintf(&sb, "%"+strconv.Itoa(gapSize)+"s", "*")
 
 	return sb.String()
 }

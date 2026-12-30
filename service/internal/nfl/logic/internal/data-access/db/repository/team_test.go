@@ -22,7 +22,7 @@ func TestTeamDAOImpl_GetTeamByAbv(t *testing.T) {
 	)
 	loc, err := time.LoadLocation("America/New_York")
 	require.NoError(t, err)
-	createdAt.In(loc)
+	createdAt = createdAt.In(loc)
 
 	// Define test cases using a map
 	testCases := map[string]struct {
