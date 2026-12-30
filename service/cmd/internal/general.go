@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,7 +15,57 @@ import (
 const (
 	dbConnectAttempts   = 10
 	dbConnectRetryDelay = 2 * time.Second
+
+	defaultDBMaxOpenConns    = 10
+	defaultDBConnMaxLifetime = 5 * time.Minute
 )
+
+type dbPoolConfig struct {
+	MaxOpenConns    int
+	MaxIdleConns    int
+	ConnMaxLifetime time.Duration
+}
+
+// dbPoolConfigFromEnv parses the optional database pool settings from the
+// environment. DB_MAX_OPEN_CONNS defaults to 10, DB_MAX_IDLE_CONNS defaults to
+// the max open connections, and DB_CONN_MAX_LIFETIME defaults to 5m.
+func dbPoolConfigFromEnv() (dbPoolConfig, error) {
+	cfg := dbPoolConfig{
+		MaxOpenConns:    defaultDBMaxOpenConns,
+		MaxIdleConns:    defaultDBMaxOpenConns,
+		ConnMaxLifetime: defaultDBConnMaxLifetime,
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("DB_MAX_OPEN_CONNS")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 {
+			return dbPoolConfig{}, fmt.Errorf("DB_MAX_OPEN_CONNS must be a positive integer, got %q", raw)
+		}
+		cfg.MaxOpenConns = v
+		cfg.MaxIdleConns = v
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("DB_MAX_IDLE_CONNS")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			return dbPoolConfig{}, fmt.Errorf("DB_MAX_IDLE_CONNS must be a non-negative integer, got %q", raw)
+		}
+		if v > cfg.MaxOpenConns {
+			v = cfg.MaxOpenConns
+		}
+		cfg.MaxIdleConns = v
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("DB_CONN_MAX_LIFETIME")); raw != "" {
+		v, err := time.ParseDuration(raw)
+		if err != nil || v <= 0 {
+			return dbPoolConfig{}, fmt.Errorf("DB_CONN_MAX_LIFETIME must be a positive duration, got %q", raw)
+		}
+		cfg.ConnMaxLifetime = v
+	}
+
+	return cfg, nil
+}
 
 // connectionString builds a lib/pq connection URL from the POSTGRES_* environment
 // variables. Required variables are POSTGRES_USER, POSTGRES_PASSWORD,
@@ -74,6 +125,11 @@ func MustConnectDatabase(logger zerolog.Logger) *sqlx.DB {
 		logger.Fatal().Err(err).Msg("invalid database configuration")
 	}
 
+	poolCfg, err := dbPoolConfigFromEnv()
+	if err != nil {
+		logger.Fatal().Err(err).Msg("invalid database configuration")
+	}
+
 	// Create the connection pool, retrying while Postgres starts up.
 	var db *sqlx.DB
 	for attempt := 1; attempt <= dbConnectAttempts; attempt++ {
@@ -94,9 +150,9 @@ func MustConnectDatabase(logger zerolog.Logger) *sqlx.DB {
 		logger.Fatal().Err(err).Msg("error opening database connection")
 	}
 
-	db.SetMaxOpenConns(25)
-	db.SetMaxIdleConns(25)
-	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetMaxOpenConns(poolCfg.MaxOpenConns)
+	db.SetMaxIdleConns(poolCfg.MaxIdleConns)
+	db.SetConnMaxLifetime(poolCfg.ConnMaxLifetime)
 
 	return db
 }
