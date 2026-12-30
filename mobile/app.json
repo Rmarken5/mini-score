@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Mini Score",
+    "slug": "mini-score",
+    "scheme": "miniscore",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F6F5F1",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.miniscore.app",
+      "backgroundColor": "#F6F5F1"
+    },
+    "android": {
+      "package": "com.miniscore.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#F6F5F1",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "backgroundColor": "#F6F5F1"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F5F1",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0E1114"
+          }
+        }
+      ]
+    ]
+  }
+}

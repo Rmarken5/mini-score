@@ -53,6 +53,10 @@ test-integration:
 bench:
 	$(GO) test -run '^$$' -bench . -benchmem ./...
 
+.PHONY: mobile-check
+mobile-check:
+	cd mobile && npm run typecheck && npm test -- --runInBand
+
 .PHONY: check
 check: fmt-check vet lint test
 

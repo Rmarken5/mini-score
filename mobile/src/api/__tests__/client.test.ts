@@ -1,0 +1,374 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { readSnapshot, scoreboardCacheKey, writeSnapshot } from '../cache';
+import { ApiError, fetchScoreboard, scoreboardUrl } from '../client';
+import { API_BASE_URL, REQUEST_TIMEOUT_MS } from '../../config';
+import {
+  TEST_DATE,
+  headersOf,
+  makeAbortError,
+  makeBoard,
+  makeGame,
+  makeSnapshot,
+  mockResponse,
+  mockStatus,
+} from '../../test/fixtures';
+
+type FetchArgs = [input: RequestInfo | URL, init?: RequestInit];
+type FetchMock = jest.Mock<Promise<Response>, FetchArgs>;
+
+const originalFetch = globalThis.fetch;
+
+let fetchMock: FetchMock;
+
+const board = makeBoard([
+  makeGame({
+    id: '401772123',
+    status: 'final',
+    detail: 'Final',
+    away: { abbr: 'BAL', score: 24 },
+    home: { abbr: 'CIN', score: 27 },
+  }),
+]);
+
+const freshBoard = makeBoard(
+  [
+    makeGame({
+      id: '401772123',
+      status: 'final',
+      detail: 'Final',
+      away: { abbr: 'BAL', score: 31 },
+      home: { abbr: 'CIN', score: 27 },
+    }),
+  ],
+  { date: '2026-12-31' },
+);
+
+async function waitForFetchCalls(count: number): Promise<void> {
+  for (let i = 0; i < 100 && fetchMock.mock.calls.length < count; i += 1) {
+    await Promise.resolve();
+  }
+  expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(count);
+}
+
+function expectApiError(error: unknown, kind: ApiError['kind']): ApiError {
+  expect(error).toBeInstanceOf(ApiError);
+  const apiError = error as ApiError;
+  expect(apiError.kind).toBe(kind);
+  return apiError;
+}
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  jest.clearAllMocks();
+  fetchMock = jest.fn<Promise<Response>, FetchArgs>();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('scoreboardUrl', () => {
+  it('builds league/date URLs under /v1', () => {
+    expect(scoreboardUrl('nfl', '2026-12-30')).toBe(`${API_BASE_URL}/v1/nfl/2026-12-30`);
+    expect(scoreboardUrl('mlb', '2026-07-04')).toBe(`${API_BASE_URL}/v1/mlb/2026-07-04`);
+  });
+});
+
+describe('fetchScoreboard: 200 OK', () => {
+  it('sends Accept: application/json, validates the payload, and persists {etag, board, savedAt}', async () => {
+    fetchMock.mockResolvedValueOnce(mockResponse(board, { etag: '"v1-abc"' }));
+    const before = Date.now();
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(`${API_BASE_URL}/v1/nfl/${TEST_DATE}`);
+    expect(init?.method).toBe('GET');
+    expect(headersOf(init)).toEqual({ Accept: 'application/json' });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+
+    expect(snapshot.etag).toBe('"v1-abc"');
+    expect(snapshot.board).toEqual(board);
+    expect(snapshot.savedAt).toBeGreaterThanOrEqual(before);
+    expect(snapshot.savedAt).toBeLessThanOrEqual(Date.now());
+
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('normalises unexpected extra fields and stores an empty ETag when none is returned', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({
+        date: TEST_DATE,
+        league: 'nfl',
+        extra: 'ignored',
+        games: [
+          {
+            id: 'g1',
+            startTime: '2026-12-31T01:15:00Z',
+            away: { abbr: 'BAL', score: 0, extra: true },
+            home: { abbr: 'CIN', score: 0 },
+            status: 'pre',
+            detail: 'Thu, 8:15 PM',
+            venue: 'Paycor Stadium',
+          },
+        ],
+      }),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.etag).toBe('');
+    expect(Object.keys(snapshot.board).sort()).toEqual(['date', 'games', 'league']);
+    expect(snapshot.board.games[0]).toEqual({
+      id: 'g1',
+      startTime: '2026-12-31T01:15:00Z',
+      away: { abbr: 'BAL', score: 0 },
+      home: { abbr: 'CIN', score: 0 },
+      status: 'pre',
+      detail: 'Thu, 8:15 PM',
+    });
+  });
+
+  it('still returns scores when the cache write fails', async () => {
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    fetchMock.mockResolvedValueOnce(mockResponse(board, { etag: '"v1"' }));
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.board).toEqual(board);
+    expect(snapshot.etag).toBe('"v1"');
+  });
+});
+
+describe('fetchScoreboard: conditional requests and 304', () => {
+  it('sends If-None-Match from the cached snapshot and reuses the cached board on 304', async () => {
+    const cached = makeSnapshot(board, { etag: '"v1-abc"', savedAt: 1_700_000_000_000 });
+    await writeSnapshot('nfl', TEST_DATE, cached);
+    fetchMock.mockResolvedValueOnce(mockStatus(304));
+    jest.clearAllMocks();
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(headersOf(init)).toEqual({
+      Accept: 'application/json',
+      'If-None-Match': '"v1-abc"',
+    });
+    expect(snapshot.board).toEqual(board);
+    expect(snapshot.etag).toBe('"v1-abc"');
+    expect(snapshot.savedAt).toBeGreaterThan(cached.savedAt);
+    // The confirmed snapshot (with the bumped savedAt) is persisted for next launch.
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('skips If-None-Match when the cached snapshot has no ETag', async () => {
+    await writeSnapshot('nfl', TEST_DATE, makeSnapshot(board, { etag: '' }));
+    fetchMock.mockResolvedValueOnce(mockResponse(board, { etag: '"v2"' }));
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(headersOf(fetchMock.mock.calls[0]?.[1])).toEqual({ Accept: 'application/json' });
+    expect(snapshot.etag).toBe('"v2"');
+  });
+
+  it('retries once without If-None-Match when a 304 arrives but no cached board is readable', async () => {
+    const nextDate = '2026-12-31';
+    const cached = makeSnapshot(makeBoard(board.games, { date: nextDate }), {
+      etag: '"v1-abc"',
+      savedAt: 5,
+    });
+    await AsyncStorage.setItem(scoreboardCacheKey('nfl', nextDate), JSON.stringify(cached));
+    // First read (before the request) finds the snapshot so If-None-Match is sent;
+    // the confirming read after the 304 finds nothing (e.g. cache cleared mid-flight).
+    jest
+      .spyOn(AsyncStorage, 'getItem')
+      .mockResolvedValueOnce(JSON.stringify(cached))
+      .mockResolvedValueOnce(null);
+    fetchMock
+      .mockResolvedValueOnce(mockStatus(304))
+      .mockResolvedValueOnce(mockResponse(freshBoard, { etag: '"v2-def"' }));
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: nextDate });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(headersOf(fetchMock.mock.calls[0]?.[1])).toEqual({
+      Accept: 'application/json',
+      'If-None-Match': '"v1-abc"',
+    });
+    expect(headersOf(fetchMock.mock.calls[1]?.[1])).toEqual({ Accept: 'application/json' });
+    expect(snapshot.etag).toBe('"v2-def"');
+    expect(snapshot.board).toEqual(freshBoard);
+    await expect(readSnapshot('nfl', nextDate)).resolves.toEqual(snapshot);
+  });
+
+  it('throws a friendly error when a 304 keeps arriving with no cached board', async () => {
+    fetchMock.mockImplementation(async () => mockStatus(304));
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    const apiError = expectApiError(error, 'malformed');
+
+    expect(apiError.message).toMatch(/couldn't read|unexpected/i);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(headersOf(fetchMock.mock.calls[0]?.[1])).toEqual({ Accept: 'application/json' });
+    expect(headersOf(fetchMock.mock.calls[1]?.[1])).toEqual({ Accept: 'application/json' });
+  });
+});
+
+describe('fetchScoreboard: errors', () => {
+  it('throws a friendly HTTP error including the server message', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({ message: 'Upstream scoreboard timed out' }, { status: 503 }),
+    );
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    const apiError = expectApiError(error, 'http');
+
+    expect(apiError.status).toBe(503);
+    expect(apiError.message).toBe("Couldn't load scores: Upstream scoreboard timed out");
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toBeNull();
+  });
+
+  it('falls back to a status-based message when the error body is not JSON', async () => {
+    fetchMock.mockResolvedValueOnce(mockResponse('<html>Bad Gateway</html>', { status: 502 }));
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    const apiError = expectApiError(error, 'http');
+
+    expect(apiError.status).toBe(502);
+    expect(apiError.message).toBe('The scoreboard service returned an error (HTTP 502).');
+  });
+
+  it('treats a non-JSON 200 body as malformed', async () => {
+    fetchMock.mockResolvedValueOnce(mockResponse('<html>ok</html>', { status: 200 }));
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    const apiError = expectApiError(error, 'malformed');
+
+    expect(apiError.message).toBe("The scoreboard service sent a response we couldn't read.");
+  });
+
+  it.each([
+    ['games is not an array', { date: TEST_DATE, league: 'nfl', games: null }],
+    ['a game is missing fields', { date: TEST_DATE, league: 'nfl', games: [{ id: '1' }] }],
+    [
+      'a game has an unknown status',
+      { date: TEST_DATE, league: 'nfl', games: [{ ...board.games[0], status: 'overtime' }] },
+    ],
+    [
+      'a score is a string',
+      {
+        date: TEST_DATE,
+        league: 'nfl',
+        games: [{ ...board.games[0], away: { abbr: 'BAL', score: '24' } }],
+      },
+    ],
+    ['the league is unknown', { date: TEST_DATE, league: 'nba', games: [] }],
+  ])('rejects a malformed payload when %s', async (_label, payload) => {
+    fetchMock.mockResolvedValueOnce(mockResponse(payload));
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    expectApiError(error, 'malformed');
+  });
+
+  it('rejects a payload that echoes a different league or date', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({ ...board, league: 'mlb' }, { etag: '"v1"' }),
+    );
+    const wrongLeague = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    expectApiError(wrongLeague, 'malformed');
+
+    fetchMock.mockResolvedValueOnce(
+      mockResponse({ ...board, date: '2026-12-29' }, { etag: '"v1"' }),
+    );
+    const wrongDate = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    expectApiError(wrongDate, 'malformed');
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toBeNull();
+  });
+
+  it('wraps network failures in a friendly error', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+
+    const error = await fetchScoreboard({ league: 'nfl', date: TEST_DATE }).catch((e: unknown) => e);
+    const apiError = expectApiError(error, 'network');
+
+    expect(apiError.message).toBe(
+      "Can't reach the scoreboard service. Check your connection and try again.",
+    );
+  });
+
+  it('times out a hanging request and aborts the underlying signal', async () => {
+    jest.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_input, init) => {
+      requestSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(makeAbortError()));
+      });
+    });
+
+    const outcome = fetchScoreboard({ league: 'nfl', date: TEST_DATE }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await waitForFetchCalls(1);
+
+    // Still waiting just before the timeout.
+    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+    expect(requestSignal?.aborted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(1);
+    const error = await outcome;
+    const apiError = expectApiError(error, 'timeout');
+
+    expect(apiError.message).toBe('The scoreboard service took too long to respond. Try again.');
+    expect(requestSignal?.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('aborts in flight when the TanStack abort signal fires and clears its timeout', async () => {
+    jest.useFakeTimers();
+    const controller = new AbortController();
+    fetchMock.mockImplementation((_input, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(makeAbortError()));
+      });
+    });
+
+    const outcome = fetchScoreboard({
+      league: 'nfl',
+      date: TEST_DATE,
+      signal: controller.signal,
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await waitForFetchCalls(1);
+    expect(jest.getTimerCount()).toBe(1);
+
+    controller.abort();
+    const error = await outcome;
+
+    expectApiError(error, 'aborted');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('does not start a request when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const error = await fetchScoreboard({
+      league: 'nfl',
+      date: TEST_DATE,
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+
+    expectApiError(error, 'aborted');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

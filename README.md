@@ -71,6 +71,32 @@ preflight max age `86400`. Invalid dates return `400`, internal failures return
 a generic `500` without leaking underlying error text, and a facade without the
 structured endpoint returns `501`.
 
+## Mobile app
+
+`mobile/` contains Mini Score, a deliberately small Expo (React Native) +
+TypeScript app for people who want only scoreboards: NFL and MLB tabs, a
+15-day date strip, and one list of games. No accounts, favorites, settings, or
+other features.
+
+- Reads only the `/v1` JSON API; defaults to the production Cloud Run service
+  and can be pointed elsewhere with `EXPO_PUBLIC_API_BASE_URL`.
+- Sends `If-None-Match` with cached ETags, hydrates instantly from an
+  AsyncStorage snapshot, and polls every 30s only while a live game is on
+  screen and the app is in the foreground (otherwise just on foreground return
+  and pull-to-refresh).
+- Light/dark palettes from the system color scheme, plain `StyleSheet`, system
+  fonts, no navigation or UI libraries.
+
+```sh
+cd mobile
+npm install
+npx expo start      # press i, a, or w; or: npm run web / npm run android / npm run ios
+```
+
+See [`mobile/README.md`](mobile/README.md) for the API contract, scripts, EAS
+build/submit steps, and design notes. CI runs the mobile typecheck and Jest
+suite in a separate `mobile` job.
+
 ## Quickstart (Docker Compose)
 
 ```sh
@@ -135,6 +161,7 @@ make vuln       # govulncheck against the Go vulnerability database
 make test       # run unit tests
 make test-integration  # run unit + PostgreSQL integration tests (needs TEST_DATABASE_URL)
 make bench      # run Go benchmarks with allocation stats
+make mobile-check      # mobile typecheck + Jest suite (needs `cd mobile && npm install` once)
 ```
 
 Individual analysis steps are also available: `make fmt`, `make fmt-check`,

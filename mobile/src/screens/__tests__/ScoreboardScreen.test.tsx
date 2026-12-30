@@ -1,0 +1,467 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
+import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
+
+import { writeSnapshot } from '../../api/cache';
+import { addDays, buildDateStrip, formatMediumDate, todayInTimeZone } from '../../lib/dates';
+import { createQueryClient } from '../../queryClient';
+import { ScoreboardScreen } from '../ScoreboardScreen';
+import {
+  headersOf,
+  makeAbortError,
+  makeBoard,
+  makeGame,
+  makeSnapshot,
+  mockResponse,
+  mockStatus,
+  scoreboardUrlFor,
+  urlOf,
+} from '../../test/fixtures';
+
+type FetchArgs = [input: RequestInfo | URL, init?: RequestInit];
+type RouteHandler = (url: string, init?: RequestInit) => Response | Promise<Response>;
+
+const originalFetch = globalThis.fetch;
+
+const METRICS: Metrics = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
+
+// "Today" is whatever America/New_York says when the suite starts; the screen
+// computes the same value when it mounts.
+const today = todayInTimeZone(new Date());
+const tomorrow = addDays(today, 1);
+const days = buildDateStrip(today);
+const todayLabel = days[7]?.accessibilityLabel ?? '';
+const tomorrowDay = days[8];
+
+const nflFinal = makeGame({
+  id: 'nfl-final',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'BAL', score: 24 },
+  home: { abbr: 'CIN', score: 27 },
+});
+const nflUpdatedFinal = makeGame({
+  id: 'nfl-final',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'BAL', score: 31 },
+  home: { abbr: 'CIN', score: 27 },
+});
+const nflLive = makeGame({
+  id: 'nfl-live',
+  status: 'live',
+  detail: 'Q3 8:15',
+  away: { abbr: 'KC', score: 10 },
+  home: { abbr: 'BUF', score: 14 },
+});
+const nflLiveFinal = makeGame({
+  id: 'nfl-live',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'KC', score: 10 },
+  home: { abbr: 'BUF', score: 14 },
+});
+const nflPre = makeGame({
+  id: 'nfl-pre',
+  status: 'pre',
+  detail: '8:20 PM',
+  away: { abbr: 'SEA', score: 0 },
+  home: { abbr: 'LAR', score: 0 },
+});
+const tomorrowFinal = makeGame({
+  id: 'nfl-tomorrow',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'NYJ', score: 7 },
+  home: { abbr: 'NE', score: 10 },
+});
+const mlbFinal = makeGame({
+  id: 'mlb-final',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'NYY', score: 3 },
+  home: { abbr: 'BOS', score: 5 },
+});
+
+const todayBoard = makeBoard([nflFinal, nflLive, nflPre], { date: today });
+const mlbTodayBoard = makeBoard([mlbFinal], { date: today, league: 'mlb' });
+const tomorrowBoard = makeBoard([tomorrowFinal], { date: tomorrow });
+
+const clients: QueryClient[] = [];
+let fetchMock: jest.Mock<Promise<Response>, FetchArgs>;
+
+function mockRoutes(routes: Record<string, RouteHandler>): void {
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = urlOf(input);
+    const handler = routes[url];
+    if (!handler) {
+      throw new Error(`Unexpected request in test: ${url}`);
+    }
+    return handler(url, init);
+  });
+}
+
+async function renderScreen() {
+  const queryClient = createQueryClient();
+  clients.push(queryClient);
+  return render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <QueryClientProvider client={queryClient}>
+        <ScoreboardScreen />
+      </QueryClientProvider>
+    </SafeAreaProvider>,
+  );
+}
+
+function appStateListeners(): Array<(state: AppStateStatus) => void> {
+  const calls = jest.mocked(AppState.addEventListener).mock.calls as unknown as Array<
+    [string, (state: AppStateStatus) => void]
+  >;
+  return calls.filter(([event]) => event === 'change').map(([, handler]) => handler);
+}
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  jest.clearAllMocks();
+  fetchMock = jest.fn<Promise<Response>, FetchArgs>();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+});
+
+afterEach(async () => {
+  await cleanup();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  globalThis.fetch = originalFetch;
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('ScoreboardScreen', () => {
+  it('shows a loading skeleton, NFL tab and today selected while the first request is pending', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(makeAbortError()));
+        }),
+    });
+
+    await renderScreen();
+
+    expect(await screen.findByTestId('board-loading')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Loading scores')).toBeOnTheScreen();
+    expect(screen.queryByTestId('board-list')).toBeNull();
+    expect(screen.queryByTestId('board-error')).toBeNull();
+
+    expect(screen.getByText('mini-score')).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: 'NFL scores' })).toBeSelected();
+    expect(screen.getByRole('tab', { name: 'MLB scores' })).not.toBeSelected();
+    expect(screen.getByLabelText(todayLabel)).toBeSelected();
+    expect(screen.getAllByTestId(/^date-chip-/)).toHaveLength(15);
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(formatMediumDate(today));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(urlOf(fetchMock.mock.calls[0]?.[0] ?? '')).toBe(scoreboardUrlFor('nfl', today));
+  });
+
+  it('renders loaded rows with scores, live indicator, details and the updated-ago label', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"nfl-v1"' }),
+    });
+
+    await renderScreen();
+
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.getByLabelText('KC at BUF, 10 to 14, live, Q3 8:15')).toBeOnTheScreen();
+    expect(screen.getByLabelText('SEA at LAR, 8:20 PM')).toBeOnTheScreen();
+    expect(screen.getByTestId('live-indicator')).toBeOnTheScreen();
+    expect(screen.getByText('Final')).toBeOnTheScreen();
+    expect(screen.getByText('Q3 8:15')).toBeOnTheScreen();
+    expect(screen.getByText('8:20 PM')).toBeOnTheScreen();
+    // Pre-game scores are hidden.
+    expect(screen.queryByText('0')).toBeNull();
+
+    expect(screen.getByTestId('updated-ago')).toHaveTextContent(/^Updated \d+s ago$/);
+    expect(screen.queryByTestId('board-loading')).toBeNull();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.queryByTestId('board-empty')).toBeNull();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(urlOf(url ?? '')).toBe(scoreboardUrlFor('nfl', today));
+    expect(init?.method).toBe('GET');
+    expect(headersOf(init)).toEqual({ Accept: 'application/json' });
+  });
+
+  it('shows the empty state when there are no games on the date', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () =>
+        mockResponse(makeBoard([], { date: today }), { etag: '"empty"' }),
+    });
+
+    await renderScreen();
+
+    expect(await screen.findByText('No games on this date')).toBeOnTheScreen();
+    expect(screen.getByTestId('board-empty')).toBeOnTheScreen();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.getByTestId('updated-ago')).toHaveTextContent(/^Updated \d+s ago$/);
+  });
+
+  it('shows an initial error with Retry and recovers when Retry is pressed', async () => {
+    let calls = 0;
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => {
+        calls += 1;
+        if (calls === 1) {
+          return mockResponse({ message: 'Upstream scoreboard timed out' }, { status: 503 });
+        }
+        return mockResponse(makeBoard([nflFinal], { date: today }), { etag: '"nfl-v1"' });
+      },
+    });
+
+    await renderScreen();
+
+    expect(await screen.findByTestId('board-error')).toBeOnTheScreen();
+    expect(screen.getByText("Couldn't load scores")).toBeOnTheScreen();
+    expect(screen.getByText("Couldn't load scores: Upstream scoreboard timed out")).toBeOnTheScreen();
+    expect(screen.queryByTestId('board-list')).toBeNull();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId('board-error')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The failed first attempt did not poison the cache with an ETag.
+    expect(headersOf(fetchMock.mock.calls[1]?.[1])).toEqual({ Accept: 'application/json' });
+  });
+
+  it('shows cached scores with an offline banner when the refresh fails', async () => {
+    const cached = makeSnapshot(makeBoard([nflFinal], { date: today }), {
+      etag: '"cached-v1"',
+      savedAt: Date.now() - 120_000,
+    });
+    await writeSnapshot('nfl', today, cached);
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => Promise.reject(new TypeError('Network request failed')),
+    });
+
+    await renderScreen();
+
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(await screen.findByText('Offline — showing cached scores')).toBeOnTheScreen();
+    expect(screen.getByTestId('offline-banner')).toBeOnTheScreen();
+    expect(screen.queryByTestId('board-error')).toBeNull();
+    expect(screen.queryByTestId('board-loading')).toBeNull();
+    expect(screen.getByTestId('updated-ago')).toHaveTextContent(/^Updated \d+[smhd] ago$/);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(headersOf(fetchMock.mock.calls[0]?.[1])).toEqual({
+      Accept: 'application/json',
+      'If-None-Match': '"cached-v1"',
+    });
+  });
+
+  it('hydrates from a cached snapshot without a loading flash, then revalidates with If-None-Match', async () => {
+    const cached = makeSnapshot(makeBoard([nflFinal], { date: today }), {
+      etag: '"cached-v1"',
+      savedAt: Date.now() - 60_000,
+    });
+    await writeSnapshot('nfl', today, cached);
+    let resolveFetch: ((response: Response) => void) | undefined;
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: (_url, init) =>
+        new Promise<Response>((resolve, reject) => {
+          resolveFetch = resolve;
+          init?.signal?.addEventListener('abort', () => reject(makeAbortError()));
+        }),
+    });
+
+    await renderScreen();
+
+    // Cached rows are on screen immediately; the skeleton never replaces them.
+    expect(screen.getByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId('board-loading')).toBeNull();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(headersOf(fetchMock.mock.calls[0]?.[1])['If-None-Match']).toBe('"cached-v1"');
+
+    // 304 Not Modified: keep the cached board, reset the age, no error banner.
+    await act(async () => {
+      resolveFetch?.(mockStatus(304));
+    });
+
+    await waitFor(() => expect(screen.getByTestId('updated-ago')).toHaveTextContent('Updated 0s ago'));
+    expect(screen.getByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches between NFL and MLB tabs and queries the other league', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"nfl"' }),
+      [scoreboardUrlFor('mlb', today)]: () => mockResponse(mlbTodayBoard, { etag: '"mlb"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: 'NFL scores' })).toBeSelected();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'MLB scores' }));
+
+    expect(await screen.findByLabelText('NYY at BOS, 3 to 5, Final')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('BAL at CIN, 24 to 27, Final')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'MLB scores' })).toBeSelected();
+    expect(screen.getByRole('tab', { name: 'NFL scores' })).not.toBeSelected();
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input ?? ''))).toEqual([
+      scoreboardUrlFor('nfl', today),
+      scoreboardUrlFor('mlb', today),
+    ]);
+
+    // Switching back uses the in-memory NFL snapshot immediately: no loading
+    // skeleton and no refetch while it is still fresh.
+    await fireEvent.press(screen.getByRole('tab', { name: 'NFL scores' }));
+    expect(screen.queryByTestId('board-loading')).toBeNull();
+    expect(screen.getByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('selects another date from the strip and queries that date', async () => {
+    if (!tomorrowDay) {
+      throw new Error('Expected a tomorrow chip in the date strip');
+    }
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(makeBoard([nflFinal], { date: today }), { etag: '"today"' }),
+      [scoreboardUrlFor('nfl', tomorrow)]: () =>
+        mockResponse(tomorrowBoard, { etag: '"tomorrow"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.getByLabelText(todayLabel)).toBeSelected();
+
+    await fireEvent.press(screen.getByLabelText(tomorrowDay.accessibilityLabel));
+
+    expect(await screen.findByLabelText('NYJ at NE, 7 to 10, Final')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('BAL at CIN, 24 to 27, Final')).toBeNull();
+    expect(screen.getByLabelText(tomorrowDay.accessibilityLabel)).toBeSelected();
+    expect(screen.getByLabelText(todayLabel)).not.toBeSelected();
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(formatMediumDate(tomorrow));
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input ?? ''))).toEqual([
+      scoreboardUrlFor('nfl', today),
+      scoreboardUrlFor('nfl', tomorrow),
+    ]);
+  });
+
+  it('pull-to-refresh refetches conditionally and updates the rows', async () => {
+    let calls = 0;
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => {
+        calls += 1;
+        return calls === 1
+          ? mockResponse(makeBoard([nflFinal], { date: today }), { etag: '"v1"' })
+          : mockResponse(makeBoard([nflUpdatedFinal], { date: today }), { etag: '"v2"' });
+      },
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+    // The RefreshControl element is passed through FlatList to the native scroll
+    // view; invoking its onRefresh is what a pull-to-refresh gesture triggers.
+    const list = screen.getByTestId('board-list');
+    const refreshControl = list.props.refreshControl as
+      | { props: { onRefresh?: () => void; refreshing?: boolean } }
+      | undefined;
+    expect(refreshControl?.props.onRefresh).toEqual(expect.any(Function));
+    await act(async () => {
+      refreshControl?.props.onRefresh?.();
+    });
+
+    expect(await screen.findByLabelText('BAL at CIN, 31 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('BAL at CIN, 24 to 27, Final')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(headersOf(fetchMock.mock.calls[1]?.[1])['If-None-Match']).toBe('"v1"');
+  });
+
+  it('polls every 30s while a live game is showing, stops once final, and pauses in the background', async () => {
+    jest.useFakeTimers();
+    const responses = [nflLive, nflLiveFinal, nflLiveFinal];
+    let call = 0;
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => {
+        const game = responses[Math.min(call, responses.length - 1)] ?? nflLiveFinal;
+        call += 1;
+        return mockResponse(makeBoard([game], { date: today }), { etag: `"v${call}"` });
+      },
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('KC at BUF, 10 to 14, live, Q3 8:15')).toBeOnTheScreen();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // Well before 30s: still only the initial fetch.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(20_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Past the 30s mark the live board polls again.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15_000);
+    });
+    expect(await screen.findByLabelText('KC at BUF, 10 to 14, Final')).toBeOnTheScreen();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    // Final board => no interval at all.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(90_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not poll a live board while the app is in the background, and resumes when active', async () => {
+    jest.useFakeTimers();
+    let call = 0;
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => {
+        call += 1;
+        return mockResponse(makeBoard([nflLive], { date: today }), { etag: `"v${call}"` });
+      },
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('KC at BUF, 10 to 14, live, Q3 8:15')).toBeOnTheScreen();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const listeners = appStateListeners();
+    expect(listeners.length).toBeGreaterThan(0);
+
+    // Background: no polling even with a live game.
+    await act(async () => {
+      for (const listener of listeners) {
+        listener('background');
+      }
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(120_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Foreground: polling resumes and the next 30s tick refetches.
+    await act(async () => {
+      for (const listener of listeners) {
+        listener('active');
+      }
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30_000);
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+});
