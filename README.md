@@ -49,9 +49,18 @@ Containers run as a non-root `app` user.
   (yesterday through tomorrow) every `MLB_POLL_INTERVAL` (default `10s`). It
   writes only changed games and inning scores to the `mlb_game` and
   `mlb_inning_score` tables in Postgres.
-- **HTTP read paths:** both `/nfl` and `/mlb` read only from Postgres and never
-  call upstream sports APIs. The NFL read path briefly caches rendered
-  scoreboards (env `NFL_SCOREBOARD_CACHE_TTL`, default `2s`).
+- **HTTP read paths:** `/nfl` and `/mlb` both read from Postgres first. The NFL
+  read path briefly caches rendered scoreboards (env
+  `NFL_SCOREBOARD_CACHE_TTL`, default `2s`) and never calls upstream sports
+  APIs.
+- **MLB fallback:** if `/mlb` is requested for a date with no stored games
+  (for example a historical date outside the worker's rolling window), the
+  service fetches that single hydrated date from the MLB API as a backup,
+  renders it, persists the games/innings for subsequent requests, and caches
+  results (including empty boards) in memory for `MLB_FALLBACK_CACHE_TTL`
+  (default `30s`). Concurrent misses for the same date share one upstream
+  request, and upstream failures degrade to an empty scoreboard instead of an
+  error.
 - **HTTP delivery:** responses carry `ETag` and honor `If-None-Match` with
   `304 Not Modified`. `Cache-Control` uses a long cache lifetime for past
   dates/weeks and `max-age=5, stale-while-revalidate=25` for current/future
@@ -93,6 +102,7 @@ Optional service settings:
 - `NFL_POLL_INTERVAL` - NFL batch poller interval (default `10s`)
 - `NFL_SCOREBOARD_CACHE_TTL` - rendered NFL scoreboard cache TTL (default `2s`)
 - `MLB_POLL_INTERVAL` - MLB worker poll interval (default `10s`)
+- `MLB_FALLBACK_CACHE_TTL` - in-memory cache TTL for the MLB API fallback (default `30s`)
 
 The HTTP server listens on `:8080` by default. Set `ADDR` (for example
 `ADDR=:9090`) to override the listen address, or set `PORT` (for example
