@@ -22,16 +22,17 @@ func NewTeamDAOImpl(logger zerolog.Logger, db *sqlx.DB) *TeamDAOImpl {
 const getTeamByAbvStatement = `SELECT ID, NAME, ABBREVIATION, CREATED_AT, UPDATED_AT, DELETED_AT FROM TEAM WHERE ABBREVIATION = $1 AND DELETED_AT IS NULL`
 
 func (t *TeamDAOImpl) GetTeamByAbv(abbv string) (*Team, error) {
-	t.logger.Printf("getting team for: %s", abbv)
+	logger := t.logger.With().Str("method", "GetTeamByAbv").Logger()
+	logger.Info().Msgf("getting team for: %s", abbv)
 	team := &Team{}
 	err := t.db.Get(team, getTeamByAbvStatement, abbv)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			t.logger.Printf("No team for %s, %s", abbv, err)
-			return nil, ErrNoTeam
+			logger.Info().Msgf("No team for %s, %s", abbv, err)
+			return nil, errors.Join(err, ErrNoTeam)
 		}
-		t.logger.Printf("sql error: %s", err)
-		return nil, ErrSqlError
+		logger.Info().Msgf("sql error: %s", err)
+		return nil, errors.Join(err, ErrSqlError)
 	}
 
 	return team, nil
@@ -40,16 +41,17 @@ func (t *TeamDAOImpl) GetTeamByAbv(abbv string) (*Team, error) {
 const getAllTeamsStmt = `SELECT ID, NAME, ABBREVIATION, CREATED_AT, UPDATED_AT, DELETED_AT FROM TEAM WHERE DELETED_AT IS NULL `
 
 func (t *TeamDAOImpl) GetAllTeams() ([]*Team, error) {
-	t.logger.Printf("getting all teams")
+	logger := t.logger.With().Str("method", "GetAllTeams").Logger()
+	logger.Info().Msg("getting all teams")
 	var teams []*Team
 	err := t.db.Select(&teams, getAllTeamsStmt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			t.logger.Printf("No teams %s", err)
-			return nil, ErrNoTeam
+			logger.Info().Msgf("No teams %s", err)
+			return nil, errors.Join(err, ErrNoTeam)
 		}
-		t.logger.Printf("sql error: %s", err)
-		return nil, ErrSqlError
+		logger.Info().Msgf("sql error: %s", err)
+		return nil, errors.Join(err, ErrSqlError)
 	}
 
 	return teams, nil

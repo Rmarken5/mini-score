@@ -1,7 +1,7 @@
-# Use a more recent version of the Go base image
+# syntax=docker/dockerfile:1
+
 FROM golang:1.27.5-alpine AS build
 
-# Set the working directory
 WORKDIR /app
 
 # Copy go.mod and go.sum files separately to leverage Docker layer caching
@@ -13,21 +13,19 @@ RUN go mod download
 # Copy the rest of the source code
 COPY . .
 
-# Build the application
-RUN go build -trimpath -ldflags="-s -w" -o mini-score ./service/cmd/scheduler/main.go
+# Build a static binary
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o mini-score ./service/cmd/scheduler/main.go
 
-# Use a smaller base image for the final runtime image
 FROM alpine:latest
 
-RUN apk add --no-cache ca-certificates && addgroup -S app && adduser -S app -G app
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S app \
+    && adduser -S -G app -H -s /sbin/nologin app
 
-# Set the working directory in the final image
 WORKDIR /app
 
-# Copy the built binary from the previous stage
-COPY --from=build --chown=app:app /app/mini-score .
+COPY --from=build --chown=app:app /app/mini-score ./mini-score
 
 USER app
 
-# Set the command to run the application
 CMD ["./mini-score"]

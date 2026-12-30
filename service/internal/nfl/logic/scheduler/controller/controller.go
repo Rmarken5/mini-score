@@ -34,14 +34,22 @@ type (
 		scoreCacheLock       sync.RWMutex
 		clockCache           map[string]string
 		clockCacheLock       sync.RWMutex
+		scoreboardCache      rest.ScoreboardResponse
+		scoreboardFetchedAt  time.Time
+		scoreboardCacheLock  sync.Mutex
 	}
+)
+
+const (
+	httpClientTimeout  = 15 * time.Second
+	scoreboardCacheTTL = time.Second
 )
 
 func NewLogic(logger zerolog.Logger, db *sqlx.DB) *Logic {
 
 	logger = logger.With().Str("service", "Logic").Logger()
 
-	httpClient := &http.Client{}
+	httpClient := &http.Client{Timeout: httpClientTimeout}
 	s := scraper.New(httpClient)
 	restRequester := rest.NewRequester(logger, httpClient)
 
@@ -100,33 +108,47 @@ func (l *Logic) processGameMap(games []scraper.Game) {
 }
 
 func (l *Logic) processGame(game scraper.Game) error {
+	if err := validateScraperGame(game); err != nil {
+		return err
+	}
+
 	repoGame, err := l.repo.GetGame(game.ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, repository.ErrNoGame):
-			err := l.insertGame(game)
-			if err != nil {
-				return err
-			}
-			for _, team := range game.Teams {
-				for i := 0; i < 4; i++ {
-					quarterScore := repository.GameQuarterScore{
-						GameID:  game.ID,
-						TeamID:  team.Abbrev,
-						Quarter: strconv.Itoa(i + 1),
-						Score:   0,
-					}
-					err := l.repo.InsertQuarterScore(quarterScore)
-					if err != nil {
-						return err
-					}
-				}
-			}
-			return nil
+			return l.insertGame(game)
 		}
 		return err
 	}
 	return l.updateGameTime(game, repoGame)
+}
+
+func isUnknownAbbreviation(abbrev string) bool {
+	trimmed := strings.TrimSpace(abbrev)
+	return trimmed == "" || strings.EqualFold(trimmed, "TBD") || strings.EqualFold(trimmed, "UNKNOWN")
+}
+
+func validateScraperGame(game scraper.Game) error {
+	if game.TBD {
+		return fmt.Errorf("game %s is marked TBD", game.ID)
+	}
+	if len(game.Competitors) < 2 {
+		return fmt.Errorf("game %s has %d competitors, expected at least 2", game.ID, len(game.Competitors))
+	}
+	if len(game.Teams) < 2 {
+		return fmt.Errorf("game %s has %d teams, expected at least 2", game.ID, len(game.Teams))
+	}
+	for i, competitor := range game.Competitors[:2] {
+		if isUnknownAbbreviation(competitor.Abbrev) {
+			return fmt.Errorf("game %s has unknown competitor abbreviation %q at index %d", game.ID, competitor.Abbrev, i)
+		}
+	}
+	for i, team := range game.Teams[:2] {
+		if isUnknownAbbreviation(team.Abbrev) {
+			return fmt.Errorf("game %s has unknown team abbreviation %q at index %d", game.ID, team.Abbrev, i)
+		}
+	}
+	return nil
 }
 func (l *Logic) updateGameTime(game scraper.Game, repoGame repository.Game) error {
 	layoutStr := "2006-01-02T15:04Z"
@@ -151,9 +173,20 @@ func (l *Logic) insertGame(game scraper.Game) error {
 		logger.Info().Err(err).Msgf("unable to convert from scraper game to repo game")
 		return err
 	}
-	err = l.repo.InsertGame(repoGame)
+	quarterScores := make([]repository.GameQuarterScore, 0, len(game.Teams)*4)
+	for _, team := range game.Teams {
+		for i := 0; i < 4; i++ {
+			quarterScores = append(quarterScores, repository.GameQuarterScore{
+				GameID:  game.ID,
+				TeamID:  team.Abbrev,
+				Quarter: strconv.Itoa(i + 1),
+				Score:   0,
+			})
+		}
+	}
+	err = l.repo.InsertGameWithQuarterScores(repoGame, quarterScores)
 	if err != nil {
-		logger.Info().Err(err).Msgf("unable to insert game")
+		logger.Info().Err(err).Msgf("unable to insert game with quarter scores")
 		return err
 	}
 	return nil
@@ -171,12 +204,12 @@ func (l *Logic) fromScraperGameToRepo(game scraper.Game) (repository.Game, error
 
 	teamOne, err := l.repo.GetTeamByAbv(compOne.Abbrev)
 	if err != nil {
-		return repository.Game{}, err
+		return repository.Game{}, fmt.Errorf("unable to find team %q for game %s: %w", compOne.Abbrev, game.ID, err)
 	}
 
 	teamTwo, err := l.repo.GetTeamByAbv(compTwo.Abbrev)
 	if err != nil {
-		return repository.Game{}, err
+		return repository.Game{}, fmt.Errorf("unable to find team %q for game %s: %w", compTwo.Abbrev, game.ID, err)
 	}
 	g := repository.Game{
 		ID:        game.ID,
@@ -216,16 +249,12 @@ func (l *Logic) GetGameInfo(gameID string) (scraper.GameInfo, error) {
 
 func (l *Logic) UpdateGame(info scraper.GameInfo) {
 	logger := l.logger.With().Str("method", "UpdateGame").Logger()
-	go func() {
-		if err := l.updateGameQuarterScore(info); err != nil {
-			logger.Error().Err(err).Msgf("while trying to update game")
-		}
-	}()
-	go func() {
-		if err := l.updateGameClock(info.GameID); err != nil {
-			logger.Error().Err(err).Msgf("while trying to update game clock")
-		}
-	}()
+	if err := l.updateGameQuarterScore(info); err != nil {
+		logger.Error().Err(err).Msgf("while trying to update game")
+	}
+	if err := l.updateGameClock(info.GameID); err != nil {
+		logger.Error().Err(err).Msgf("while trying to update game clock")
+	}
 }
 
 func (l *Logic) updateGameQuarterScore(gameInfo scraper.GameInfo) error {
@@ -246,7 +275,7 @@ func (l *Logic) updateGameQuarterScore(gameInfo scraper.GameInfo) error {
 				scoreNum = 0
 			}
 
-			cacheKey := gameInfoDAO.GameID + team.TeamAbbreviation + quarter
+			cacheKey := scoreCacheKey(gameInfoDAO.GameID, team.TeamAbbreviation, quarter)
 			if l.isTeamQuarterCacheCurrent(cacheKey, scoreNum) {
 				logger.Info().Str("cache key", cacheKey).Msg("cache is current - skipping update")
 				continue
@@ -372,9 +401,26 @@ func (l *Logic) clockCacheByGameID(gameID string) string {
 	return l.clockCache[gameID]
 }
 
+func (l *Logic) getScoreboard() (rest.ScoreboardResponse, error) {
+	l.scoreboardCacheLock.Lock()
+	defer l.scoreboardCacheLock.Unlock()
+
+	if !l.scoreboardFetchedAt.IsZero() && time.Since(l.scoreboardFetchedAt) < scoreboardCacheTTL {
+		return l.scoreboardCache, nil
+	}
+
+	resp, err := l.requester.GetScoreboard()
+	if err != nil {
+		return rest.ScoreboardResponse{}, err
+	}
+	l.scoreboardCache = resp
+	l.scoreboardFetchedAt = time.Now()
+	return resp, nil
+}
+
 func (l *Logic) getClockAndPeriodForGameID(gameID string) (string, string, error) {
 	logger := l.logger.With().Str("method", "GetScheduleForGameID").Logger()
-	resp, err := l.requester.GetScoreboard()
+	resp, err := l.getScoreboard()
 	if err != nil {
 		logger.Error().Err(err).Msgf("While getting scoreboard for gameID: %s", gameID)
 		return "", "", err
@@ -411,17 +457,13 @@ func (l *Logic) FinalizeGame(gameInfo scraper.GameInfo) {
 	logger := l.logger.With().Str("method", "FinalizeGame").Logger()
 	defer l.clearGameClockCache(gameInfo.GameID)
 	defer l.clearGameCache(gameInfo.GameID)
-	go func(gameInfo scraper.GameInfo) {
-		if err := l.updateGameQuarterScore(gameInfo); err != nil {
-			logger.Error().Err(err).Msgf("while trying to update game")
-		}
-	}(gameInfo)
-	go func(gameID, quarter string, gameClock string) {
-		if err := l.repo.UpdateQuarterGameClock(gameID, quarter, gameClock); err != nil {
-			logger.Error().Err(err).Msgf("while trying to update game clock")
 
-		}
-	}(gameInfo.GameID, "F", "Final")
+	if err := l.updateGameQuarterScore(gameInfo); err != nil {
+		logger.Error().Err(err).Msgf("while trying to update game")
+	}
+	if err := l.repo.UpdateQuarterGameClock(gameInfo.GameID, "F", "Final"); err != nil {
+		logger.Error().Err(err).Msgf("while trying to update game clock")
+	}
 }
 
 func (l *Logic) clearGameClockCache(gameID string) {
@@ -430,8 +472,17 @@ func (l *Logic) clearGameClockCache(gameID string) {
 	delete(l.clockCache, gameID)
 }
 
+func scoreCacheKey(gameID, team, quarter string) string {
+	return gameID + "|" + team + "|" + quarter
+}
+
 func (l *Logic) clearGameCache(gameID string) {
 	l.scoreCacheLock.Lock()
 	defer l.scoreCacheLock.Unlock()
-	delete(l.gameTeamQuarterCache, gameID)
+	prefix := gameID + "|"
+	for key := range l.gameTeamQuarterCache {
+		if strings.HasPrefix(key, prefix) {
+			delete(l.gameTeamQuarterCache, key)
+		}
+	}
 }

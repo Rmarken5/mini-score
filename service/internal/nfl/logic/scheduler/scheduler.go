@@ -13,20 +13,28 @@ import (
 	_ "time/tzdata"
 )
 
+const (
+	defaultErrorBackoff   = 5 * time.Second
+	maxScheduledSleep     = 5 * time.Minute
+	minimumScheduledSleep = time.Second
+)
+
 type (
 	Scheduler struct {
-		logger     zerolog.Logger
-		controller controller.Controller
-		games      map[string]repository.Game
-		lock       sync.RWMutex
+		logger       zerolog.Logger
+		controller   controller.Controller
+		games        map[string]repository.Game
+		lock         sync.RWMutex
+		errorBackoff time.Duration
 	}
 )
 
 func New(logger zerolog.Logger, ctrl controller.Controller) *Scheduler {
 	return &Scheduler{
-		logger:     logger.With().Str("service", "scheduler").Logger(),
-		controller: ctrl,
-		games:      make(map[string]repository.Game),
+		logger:       logger.With().Str("service", "scheduler").Logger(),
+		controller:   ctrl,
+		games:        make(map[string]repository.Game),
+		errorBackoff: defaultErrorBackoff,
 	}
 }
 
@@ -114,6 +122,12 @@ func (s *Scheduler) GetGameInfo(game repository.Game) {
 		info, err := s.controller.GetGameInfo(game.ID)
 		if err != nil {
 			logger.Error().Err(err).Msgf("error getting game info for event: %v - %s vs. %s", game, game.AwayTeam, game.HomeTeam)
+			backoff := s.errorBackoff
+			if backoff <= 0 {
+				backoff = defaultErrorBackoff
+			}
+			time.Sleep(backoff)
+			continue
 		}
 		switch info.Status.Desc {
 		case "Final":
@@ -128,6 +142,7 @@ func (s *Scheduler) GetGameInfo(game repository.Game) {
 				logger.Info().Err(err).Msgf("error calculating sleep time")
 				sleepDuration = time.Second
 			}
+			sleepDuration = capScheduledSleep(sleepDuration)
 			logger.Info().Msgf("Sleeping game: %s - %s vs. %s for %s", game.ID, game.AwayTeam, game.HomeTeam, sleepDuration)
 			time.Sleep(sleepDuration)
 		default:
@@ -135,6 +150,18 @@ func (s *Scheduler) GetGameInfo(game repository.Game) {
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// capScheduledSleep limits how long the scheduler waits for a scheduled game
+// before re-fetching its status, so kickoff changes are noticed promptly.
+func capScheduledSleep(sleepDuration time.Duration) time.Duration {
+	if sleepDuration <= 0 {
+		return minimumScheduledSleep
+	}
+	if sleepDuration > maxScheduledSleep {
+		return maxScheduledSleep
+	}
+	return sleepDuration
 }
 
 func calculateSleepTimeInSeconds(logger zerolog.Logger, dateTime string) (time.Duration, error) {

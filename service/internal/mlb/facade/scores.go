@@ -2,6 +2,7 @@ package facade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/rmarken5/mini-score/service/internal/mlb/fetcher"
 	"github.com/rmarken5/mini-score/service/internal/mlb/writer"
@@ -13,7 +14,7 @@ import (
 
 type (
 	ScoreFacade interface {
-		processScores(ctx context.Context, date time.Time) (string, error)
+		ProcessScores(ctx context.Context, date time.Time) (string, error)
 	}
 
 	ScoreFacadeImpl struct {
@@ -30,37 +31,41 @@ func NewScoreFacadeImpl(gameFetcher fetcher.GameFetcher, scoreFetcher fetcher.Sc
 }
 
 func ProcessScores(facade ScoreFacade, ctx context.Context, date time.Time) (string, error) {
-	return facade.processScores(ctx, date)
+	return facade.ProcessScores(ctx, date)
 }
 
-func (sf *ScoreFacadeImpl) processScores(ctx context.Context, date time.Time) (string, error) {
+func (sf *ScoreFacadeImpl) ProcessScores(ctx context.Context, date time.Time) (string, error) {
 	gamesPerLine := 1
 	if !user_agent.IsMobile(ctx) {
 		gamesPerLine = 3
 	}
 
-	games, err := sf.gameFetcher.FetchGames(date)
+	games, err := sf.gameFetcher.FetchGames(ctx, date)
 	if err != nil {
 		return "", err
 	}
 
-	var scores []*fetcher.FetchScoreResponse
-	var wg = sync.WaitGroup{}
-	mutex := sync.Mutex{}
-	for _, game := range games {
+	scores := make([]*fetcher.FetchScoreResponse, len(games))
+	fetchErrs := make([]error, len(games))
+	var wg sync.WaitGroup
+	for i, game := range games {
 		wg.Add(1)
-		go func(game fetcher.Game) {
-			score, err := sf.scoreFetcher.FetchScore(game)
+		go func(i int, game fetcher.Game) {
+			defer wg.Done()
+			score, err := sf.scoreFetcher.FetchScore(ctx, game)
 			if err != nil {
-				fmt.Println(err)
+				fetchErrs[i] = fmt.Errorf("fetching score for game %d: %w", game.GamePk, err)
+				return
 			}
-			mutex.Lock()
-			wg.Done()
-			defer mutex.Unlock()
-			scores = append(scores, &score)
-		}(game)
+			scores[i] = &score
+		}(i, game)
 	}
 	wg.Wait()
+
+	if err := errors.Join(fetchErrs...); err != nil {
+		return "", err
+	}
+
 	sort.Sort(fetcher.ByGameTime(scores))
 	w := writer.NewPainter(gamesPerLine, date)
 	s, err := w.Write(scores)

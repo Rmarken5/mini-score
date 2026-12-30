@@ -26,11 +26,7 @@ func HandleUserAgent(next echo.HandlerFunc) echo.HandlerFunc {
 
 		c.SetRequest(r)
 
-		if err := next(c); err != nil {
-			c.Error(err)
-		}
-
-		return nil
+		return next(c)
 	}
 }
 

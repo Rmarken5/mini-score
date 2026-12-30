@@ -1,9 +1,12 @@
 package fetcher
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -57,7 +60,7 @@ func TestFetcher_FetchGames(t *testing.T) {
 			s := tc.mockHttpClient()
 
 			fetcher := Fetcher{s.URL, s.Client()}
-			games, err := FetchGame(&fetcher, time.Now())
+			games, err := FetchGame(context.Background(), &fetcher, time.Now())
 
 			assert.NoError(t, err)
 			assert.EqualValues(t, tc.expectedResponse, games)
@@ -313,7 +316,7 @@ func TestFetcher_FetchScore(t *testing.T) {
 			s := tc.mockHttpClient()
 
 			fetcher := Fetcher{s.URL, s.Client()}
-			score, err := FetchScore(&fetcher, Game{})
+			score, err := FetchScore(context.Background(), &fetcher, Game{})
 
 			assert.NoError(t, err)
 			assert.EqualValues(t, tc.expectedResponse, score)
@@ -321,4 +324,104 @@ func TestFetcher_FetchScore(t *testing.T) {
 			fmt.Printf("%+v\n", score)
 		})
 	}
+}
+
+func TestFetcher_FetchGames_DateInRequest(t *testing.T) {
+	var gotQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query().Get("date")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"dates":[]}`))
+	}))
+	defer server.Close()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	date := time.Date(2024, time.July, 4, 12, 0, 0, 0, time.UTC)
+	games, err := fetcher.FetchGames(context.Background(), date)
+	require.NoError(t, err)
+	assert.Empty(t, games)
+	assert.Equal(t, "2024-07-04", gotQuery)
+}
+
+func TestFetcher_FetchGames_Non200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("boom"))
+	}))
+	defer server.Close()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	_, err := fetcher.FetchGames(context.Background(), time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "500")
+}
+
+func TestFetcher_FetchScore_Non200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	_, err := fetcher.FetchScore(context.Background(), Game{GamePk: 123, Link: "/missing"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "404")
+}
+
+func TestFetcher_FetchGames_ContextCancellation(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	_, err := fetcher.FetchGames(ctx, time.Now())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, context.Canceled), "expected context.Canceled, got %v", err)
+}
+
+func TestFetcher_FetchScore_ContextCancellation(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	_, err := fetcher.FetchScore(ctx, Game{GamePk: 1, Link: "/game"})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, context.Canceled), "expected context.Canceled, got %v", err)
+}
+
+func TestFetcher_FetchScore_AlreadyCancelledContext(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	fetcher := Fetcher{server.URL, server.Client()}
+	_, err := fetcher.FetchScore(ctx, Game{GamePk: 1, Link: "/game"})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, context.Canceled))
+	assert.False(t, called)
 }

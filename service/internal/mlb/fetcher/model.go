@@ -18,9 +18,6 @@ type Game struct {
 	Link   string `json:"link"`
 }
 
-type GameResult struct {
-}
-
 type FetchScoreResponse struct {
 	LiveData LiveData `json:"liveData"`
 	GameData GameData `json:"gameData"`

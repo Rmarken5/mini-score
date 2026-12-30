@@ -34,8 +34,32 @@ func (s *Scraper) FetchSchedule() (BySeasonType, error) {
 	return s.fetchSchedule()
 }
 
+func (s *Scraper) FetchGamesForWeeks(weeks []Week) (Games, error) {
+	games := Games{}
+
+	for _, week := range weeks {
+		gamesOfWeek, err := s.FetchGamesForWeek(week)
+		if err != nil {
+			return nil, fmt.Errorf("unable to fetch games for week %+v: %w", week, err)
+		}
+		for k, v := range gamesOfWeek {
+			games[k] = v
+		}
+	}
+
+	return games, nil
+}
+
+func (s *Scraper) FetchGamesForWeek(week Week) (Games, error) {
+	return s.fetchGamesForWeek(week)
+}
+
+func (s *Scraper) FetchGameInfo(gameID string) (GameInfo, error) {
+	return s.fetchGameInfo(gameID)
+}
+
 func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
-	weekArrayRegExp := `"weeks":\s?(\[.*?\])`
+	weekArrayRegExp := `"weeks":\s*(\[.*?\])`
 	flatString := strings.Join(strings.Split(string(bytes), "\n"), "")
 	regex, err := regexp.Compile(weekArrayRegExp)
 	if err != nil {
@@ -63,29 +87,12 @@ func findWeeksFromBytes(bytes []byte) (BySeasonType, error) {
 	return weeks, nil
 }
 
-func (s *Scraper) FetchGamesForWeeks(weeks []Week) (Games, error) {
-	games := Games{}
-
-	for _, week := range weeks {
-		gamesOfWeek, err := s.FetchGamesForWeek(week)
-		if err != nil {
-			return nil, fmt.Errorf("unable to fetch games for week %+v: %w", week, err)
-		}
-		for k, v := range gamesOfWeek {
-			games[k] = v
-		}
-	}
-
-	return games, nil
-}
-
-func (s *Scraper) FetchGamesForWeek(week Week) (Games, error) {
-	return s.fetchGamesForWeek(week)
-}
 func findGamesFromBytes(bArr []byte) (Games, error) {
-
 	flatString := strings.Join(strings.Split(string(bArr), "\n"), "")
 	jsonStr := jsonStringFirstIndex(`"events":`, flatString)
+	if jsonStr == "" {
+		return nil, fmt.Errorf(`unable to find JSON object for "events": in response`)
+	}
 
 	var games Games
 	err := json.Unmarshal([]byte(jsonStr), &games)
@@ -95,14 +102,13 @@ func findGamesFromBytes(bArr []byte) (Games, error) {
 
 	return games, nil
 }
-func (s *Scraper) FetchGameInfo(gameID string) (GameInfo, error) {
-	return s.fetchGameInfo(gameID)
-}
 
 func findGameInfoFromBytes(bArr []byte) (GameInfo, error) {
-
 	flatString := strings.Join(strings.Split(string(bArr), "\n"), "")
 	jsonStr := jsonStringLastIndex(`"gmStrp":`, flatString)
+	if jsonStr == "" {
+		return GameInfo{}, fmt.Errorf(`unable to find JSON object for "gmStrp": in response`)
+	}
 
 	var gameInfo GameInfo
 	err := json.Unmarshal([]byte(jsonStr), &gameInfo)
@@ -114,65 +120,61 @@ func findGameInfoFromBytes(bArr []byte) (GameInfo, error) {
 }
 
 func jsonStringFirstIndex(word, html string) string {
-
-	str := html[strings.Index(html, word)+len(word):]
-	cnt := 0
-	strB := strings.Builder{}
-
-	for _, b := range str {
-		strB.WriteRune(b)
-		switch b {
-		case '{':
-			cnt++
-		case '}':
-			cnt--
-		}
-		if cnt == 0 {
-			break
-		}
+	idx := strings.Index(html, word)
+	if idx == -1 {
+		return ""
 	}
-
-	return strB.String()
-
+	return extractJSONObject(html[idx+len(word):])
 }
 
 func jsonStringLastIndex(word, html string) string {
-
 	idx := strings.LastIndex(html, word)
 	if idx == -1 {
 		return ""
 	}
-	str := html[idx+len(word):]
-	return extractJSONObject(str)
-
+	return extractJSONObject(html[idx+len(word):])
 }
 
 // extractJSONObject returns the first balanced {...} object found in str,
 // skipping any whitespace or other characters before the opening brace.
+// Braces inside JSON string literals (including escaped quotes) are ignored.
+// It returns an empty string if no complete balanced object is present.
 func extractJSONObject(str string) string {
-	cnt := 0
-	started := false
-	strB := strings.Builder{}
+	start := strings.IndexByte(str, '{')
+	if start == -1 {
+		return ""
+	}
 
-	for _, b := range str {
-		if !started {
-			if b != '{' {
-				continue
+	depth := 0
+	inString := false
+	escaped := false
+
+	for i := start; i < len(str); i++ {
+		c := str[i]
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
 			}
-			started = true
+			continue
 		}
-		strB.WriteRune(b)
-		switch b {
+
+		switch c {
+		case '"':
+			inString = true
 		case '{':
-			cnt++
+			depth++
 		case '}':
-			cnt--
-		}
-		if cnt == 0 {
-			break
+			depth--
+			if depth == 0 {
+				return str[start : i+1]
+			}
 		}
 	}
 
-	return strB.String()
-
+	return ""
 }

@@ -5,6 +5,7 @@
 //
 //	mockgen -destination ./repository_mock.go -package repository -source=./repository.go Repository
 //
+
 // Package repository is a generated GoMock package.
 package repository
 
@@ -19,6 +20,7 @@ import (
 type MockTeamDAO struct {
 	ctrl     *gomock.Controller
 	recorder *MockTeamDAOMockRecorder
+	isgomock struct{}
 }
 
 // MockTeamDAOMockRecorder is the mock recorder for MockTeamDAO.
@@ -72,6 +74,7 @@ func (mr *MockTeamDAOMockRecorder) GetTeamByAbv(abbv any) *gomock.Call {
 type MockGameDAO struct {
 	ctrl     *gomock.Controller
 	recorder *MockGameDAOMockRecorder
+	isgomock struct{}
 }
 
 // MockGameDAOMockRecorder is the mock recorder for MockGameDAO.
@@ -165,6 +168,20 @@ func (mr *MockGameDAOMockRecorder) InsertGame(game any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertGame", reflect.TypeOf((*MockGameDAO)(nil).InsertGame), game)
 }
 
+// InsertGameWithQuarterScores mocks base method.
+func (m *MockGameDAO) InsertGameWithQuarterScores(game Game, quarterScores []GameQuarterScore) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertGameWithQuarterScores", game, quarterScores)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertGameWithQuarterScores indicates an expected call of InsertGameWithQuarterScores.
+func (mr *MockGameDAOMockRecorder) InsertGameWithQuarterScores(game, quarterScores any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertGameWithQuarterScores", reflect.TypeOf((*MockGameDAO)(nil).InsertGameWithQuarterScores), game, quarterScores)
+}
+
 // UpdateGameClock mocks base method.
 func (m *MockGameDAO) UpdateGameClock(gameID, gameClock string) error {
 	m.ctrl.T.Helper()
@@ -211,6 +228,7 @@ func (mr *MockGameDAOMockRecorder) UpdateQuarterGameClock(gameID, quarter, gameC
 type MockGameQuarterScoreDAO struct {
 	ctrl     *gomock.Controller
 	recorder *MockGameQuarterScoreDAOMockRecorder
+	isgomock struct{}
 }
 
 // MockGameQuarterScoreDAOMockRecorder is the mock recorder for MockGameQuarterScoreDAO.
@@ -277,6 +295,7 @@ func (mr *MockGameQuarterScoreDAOMockRecorder) UpdateQuarterScore(score, gameID,
 type MockRepository struct {
 	ctrl     *gomock.Controller
 	recorder *MockRepositoryMockRecorder
+	isgomock struct{}
 }
 
 // MockRepositoryMockRecorder is the mock recorder for MockRepository.
@@ -413,6 +432,20 @@ func (m *MockRepository) InsertGame(game Game) error {
 func (mr *MockRepositoryMockRecorder) InsertGame(game any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertGame", reflect.TypeOf((*MockRepository)(nil).InsertGame), game)
+}
+
+// InsertGameWithQuarterScores mocks base method.
+func (m *MockRepository) InsertGameWithQuarterScores(game Game, quarterScores []GameQuarterScore) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertGameWithQuarterScores", game, quarterScores)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertGameWithQuarterScores indicates an expected call of InsertGameWithQuarterScores.
+func (mr *MockRepositoryMockRecorder) InsertGameWithQuarterScores(game, quarterScores any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertGameWithQuarterScores", reflect.TypeOf((*MockRepository)(nil).InsertGameWithQuarterScores), game, quarterScores)
 }
 
 // InsertQuarterScore mocks base method.

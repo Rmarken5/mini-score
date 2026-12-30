@@ -1,10 +1,33 @@
+# Build context is the repository root (e.g. `docker build -f dockerfiles/service.Dockerfile .`).
+# Keep the context limited to what the Dockerfiles need.
+
+# Version control and CI
 .git
+.gitignore
 .github
+
+# Local build output and tooling binaries
 bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
 *.test
 *.out
+
+# Go workspace and vendored deps (modules are downloaded in the build stage)
 go.work
 vendor/
+
+# Tests, mocks, and test fixtures are not needed to build the binaries
 **/*_test.go
 **/*_mock.go
 **/test-data/
+
+# Local/dev files
+.idea
+.lavish
+docker-compose.yml
+README.md
+Makefile

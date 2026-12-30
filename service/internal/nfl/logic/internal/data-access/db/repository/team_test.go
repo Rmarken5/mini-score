@@ -85,7 +85,7 @@ func TestTeamDAOImpl_GetTeamByAbv(t *testing.T) {
 
 			// Assert the results
 			assert.Equal(t, tc.expected, team)
-			assert.Equal(t, tc.err, err)
+			assert.ErrorIs(t, err, tc.err)
 		})
 	}
 }
@@ -142,7 +142,7 @@ func TestTeamDAOImpl_GetAllTeams(t *testing.T) {
 
 			// Assert the results
 			assert.Len(t, teams, tc.expectedCount)
-			assert.Equal(t, tc.err, err)
+			assert.ErrorIs(t, err, tc.err)
 		})
 	}
 

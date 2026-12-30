@@ -11,10 +11,11 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.27.5"
           cache: true
@@ -32,6 +33,10 @@ jobs:
     needs: checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-master
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -43,24 +48,24 @@ jobs:
       GCE_INSTANCE: instance-1
       GCE_ZONE: us-central1-a
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: projects/1029850161653/locations/global/workloadIdentityPools/github-actions/providers/github
           service_account: mini-score-deployer@small-biz-template.iam.gserviceaccount.com
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "$AR_HOST" --quiet
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build and push service image
         id: build-service
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: dockerfiles/service.Dockerfile
@@ -73,7 +78,7 @@ jobs:
 
       - name: Build and push scheduler image
         id: build-scheduler
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: dockerfiles/nflscheduler.Dockerfile
@@ -95,6 +100,8 @@ jobs:
       - name: Update scheduler container on GCE
         run: |
           set -euo pipefail
+          umask 077
+          trap 'rm -f /tmp/instance.json /tmp/gce-container-declaration.yaml' EXIT
           IMAGE="$AR_REPO/nflscheduler@${{ steps.build-scheduler.outputs.digest }}"
           export IMAGE
           gcloud compute instances describe "$GCE_INSTANCE" --zone="$GCE_ZONE" --format=json > /tmp/instance.json
