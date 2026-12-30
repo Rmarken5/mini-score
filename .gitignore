@@ -24,3 +24,6 @@ go.work
 
 script
 
+# Local tool binaries installed by `make tools`
+/bin/
+

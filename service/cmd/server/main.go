@@ -50,7 +50,11 @@ func main() {
 	e.GET("/nfl/:date", s.PrintFootballGames)
 	e.GET("/nfl", s.PrintFootballGames)
 
-	httpServer := h.Server{Addr: ":8080", Handler: e}
+	httpServer := h.Server{
+		Addr:              ":8080",
+		Handler:           e,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 
 	if err := httpServer.ListenAndServe(); !errors.Is(err, h.ErrServerClosed) {
 		log.Fatal(err)

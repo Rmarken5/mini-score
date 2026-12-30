@@ -14,7 +14,11 @@ func main() {
 	logger := createLogger()
 
 	db := internal.MustConnectDatabase(logger)
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			logger.Error().Err(err).Msg("closing database connection")
+		}
+	}()
 
 	sch := createScheduler(logger, db)
 

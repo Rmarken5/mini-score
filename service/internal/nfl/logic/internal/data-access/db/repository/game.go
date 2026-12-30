@@ -51,14 +51,12 @@ func (g *GameDAOImpl) GetGames(start time.Time, end *time.Time) ([]Game, error) 
 	games := &[]Game{}
 	err := g.db.Select(games, stmt, args...)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
 			return nil, ErrNoGames
-		default:
-			logger.Info().Msgf("sql error: %s", err)
-			return nil, ErrSqlError
 		}
+		logger.Info().Msgf("sql error: %s", err)
+		return nil, errors.Join(err, ErrSqlError)
 	}
 
 	return *games, nil
@@ -91,14 +89,12 @@ func (g *GameDAOImpl) GetGamesWithTeamAbv(start time.Time, end *time.Time) ([]Ga
 	games := &[]Game{}
 	err := g.db.Select(games, stmt, args...)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s, %s", start, end, err)
 			return nil, ErrNoGames
-		default:
-			logger.Info().Msgf("sql error: %s", err)
-			return nil, ErrSqlError
 		}
+		logger.Info().Msgf("sql error: %s", err)
+		return nil, errors.Join(err, ErrSqlError)
 	}
 
 	return *games, nil
@@ -113,13 +109,11 @@ func (g *GameDAOImpl) GetGame(gameID string) (Game, error) {
 	var game = &Game{}
 	err := g.db.Get(game, getGameStmt, gameID)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No game for %s, %s", gameID, err)
 			return Game{}, ErrNoGame
-		default:
-			return Game{}, errors.Join(err, ErrSqlError)
 		}
+		return Game{}, errors.Join(err, ErrSqlError)
 	}
 
 	return *game, nil
@@ -192,14 +186,12 @@ func (g *GameDAOImpl) GetGameTeamQuarterScore(start time.Time, end *time.Time) (
 	var quarterScores []GameTeamQuarterScore
 	err := g.db.Select(&quarterScores, stmt, args...)
 	if err != nil {
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			logger.Info().Msgf("No games for %s, %s, %s", start, end, err)
 			return nil, ErrNoGames
-		default:
-			logger.Info().Msgf("sql error: %s", err)
-			return nil, ErrSqlError
 		}
+		logger.Info().Msgf("sql error: %s", err)
+		return nil, errors.Join(err, ErrSqlError)
 	}
 
 	return quarterScores, nil

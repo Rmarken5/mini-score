@@ -49,15 +49,12 @@ func (s *Scheduler) Run() {
 func (s *Scheduler) RunScheduler(gameChan <-chan repository.Game) {
 	logger := s.logger.With().Str("method", "RunScheduler").Logger()
 	logger.Info().Msgf("starting scheduler")
-	for {
-		select {
-		case game := <-gameChan:
-			logger.Debug().Fields(game).Msgf("getting game from channel")
-			if !s.IsGameInList(game.ID) {
-				logger.Debug().Fields(game).Msgf("game not lin list")
-				s.AddGame(game)
-				go s.GetGameInfo(game)
-			}
+	for game := range gameChan {
+		logger.Debug().Fields(game).Msgf("getting game from channel")
+		if !s.IsGameInList(game.ID) {
+			logger.Debug().Fields(game).Msgf("game not in list")
+			s.AddGame(game)
+			go s.GetGameInfo(game)
 		}
 	}
 }
@@ -83,7 +80,7 @@ func (s *Scheduler) IsGameInList(gameID string) bool {
 	return isInList
 }
 
-func (s *Scheduler) SynchronizeCurrentWeek(gameChan chan<- repository.Game) error {
+func (s *Scheduler) SynchronizeCurrentWeek(gameChan chan<- repository.Game) {
 	logger := s.logger.With().Str("method", "SynchronizeCurrentWeek").Logger()
 	for {
 		now := time.Now()

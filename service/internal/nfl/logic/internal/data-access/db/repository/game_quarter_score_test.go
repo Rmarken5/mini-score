@@ -37,7 +37,7 @@ func TestGameQuarterScoreDAOImpl_InsertQuarterScore(t *testing.T) {
 			// Mock the database query
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 
 			tc.mockDB(db, mock)
 			// Create a new TeamDAOImpl with the mocks database and logger

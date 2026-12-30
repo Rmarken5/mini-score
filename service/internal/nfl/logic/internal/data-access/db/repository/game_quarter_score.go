@@ -32,12 +32,10 @@ func (g *GameQuarterScoreDAOImpl) GetQuarterScoreBy(gameID string, teamAbv strin
 	err := g.db.Get(&gqs, getQuarterScoreByUniqueStmt, gameID, teamAbv, quarter)
 	if err != nil {
 		logger.Error().Err(err).Msg("while getting quarter score")
-		switch err {
-		case sql.ErrNoRows:
+		if errors.Is(err, sql.ErrNoRows) {
 			return GameQuarterScore{}, ErrNoQuarterScore
-		default:
-			return GameQuarterScore{}, ErrSqlError
 		}
+		return GameQuarterScore{}, ErrSqlError
 	}
 
 	return gqs, err
