@@ -6,7 +6,7 @@
 | --- | --- |
 | App name | Mini Score |
 | Package | `com.miniscore.app` (permanent once uploaded — change in `app.json` before first upload if you want another namespace) |
-| Version | 1.0.0 (versionCode 1) |
+| Version | 1.0.0 (versionCode 2) |
 | Category | Sports |
 | Pricing | Free |
 | Ads | No |

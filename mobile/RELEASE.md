@@ -1,6 +1,6 @@
 # Mini Score — release runbook (Android)
 
-Current store build: **Mini Score 1.0.0** (versionCode `1`), package
+Current store build: **Mini Score 1.0.0** (versionCode `2`), package
 `com.miniscore.app`, minSdk 24 (Android 7.0), targetSdk 36, arm64-v8a +
 armeabi-v7a. iOS is prepared in code (`bundleIdentifier: com.miniscore.app`)
 but needs an Apple Developer account + EAS/macOS build before release.
