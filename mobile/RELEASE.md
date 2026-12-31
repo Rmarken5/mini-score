@@ -1,6 +1,6 @@
 # Mini Score — release runbook (Android)
 
-Current store build: **Mini Score 1.0.0** (versionCode `3`), package
+Current store build: **Mini Score 1.0.0** (versionCode `4`), package
 `com.miniscore.app`, minSdk 24 (Android 7.0), targetSdk 36, arm64-v8a +
 armeabi-v7a. iOS is prepared in code (`bundleIdentifier: com.miniscore.app`)
 but needs an Apple Developer account + EAS/macOS build before release.
@@ -25,9 +25,11 @@ but needs an Apple Developer account + EAS/macOS build before release.
       `builds/mini-score-1.0.0.apk` (sideload/QA).
 - [x] Store listing copy, release notes, graphic assets, screenshots, privacy
       policy in `mobile/store/` (see `listing.md`).
-- [x] Footer link to the live website; optional "Tip the developer" link wired
-      behind `EXPO_PUBLIC_TIP_URL` (hidden in this release, never shown on iOS).
-- [x] Tests/lint: 10 mobile suites / 213 tests, strict typecheck, expo-doctor,
+- [x] Footer link to the live website; "♥ Tip the developer" pill opens the
+      creator's Ko-fi page (`https://ko-fi.com/markenshop`, overridable with
+      `EXPO_PUBLIC_TIP_URL`) in an in-app browser tab (Chrome Custom Tabs);
+      never shown on iOS.
+- [x] Tests/lint: 10 mobile suites / 218 tests, strict typecheck, expo-doctor,
       web export + headless browser checks.
 
 > The keystore is the one thing you must not lose or commit. Back up
@@ -102,9 +104,14 @@ answer, testing tracks, production access) is in [`store/PLAY_CONSOLE.md`](store
   default (`EXPO_PUBLIC_WEBSITE_URL` can override before building); the domain
   maps to the same Cloud Run service. The API base URL still defaults to
   `https://mini-score-1029850161653.us-east4.run.app`.
-- Tip link: hidden in 1.0.0. To enable, set `EXPO_PUBLIC_TIP_URL` to an https
-  tip page (e.g. Ko-fi / PayPal.me) and rebuild; keep it a direct optional tip
-  with 100% to you and no digital perks (Google Play peer-to-peer tip rule).
+- Tip button: defaults to the Ko-fi page `https://ko-fi.com/markenshop`
+  (`DEFAULT_TIP_URL` in `src/config.ts`); override with `EXPO_PUBLIC_TIP_URL`
+  before building, or change the constant. Never shown on iOS. The pill opens
+  the page in an in-app browser tab (Chrome Custom Tabs) and falls back to the
+  system browser. Set the suggested amounts on the Ko-fi page itself (Settings
+  → Payment; Ko-fi Free charges 0% on one-time tips, only payment-processor
+  fees). Keep it a direct optional tip with 100% to you and no digital perks
+  (Google Play peer-to-peer tip rule); do not call it a donation.
 - Production NFL/MLB workers: the NFL scheduler VM was stopped for most of 2026
   and scores were backfilled with `service/cmd/nflbackfill`. Add an uptime
   check or move the scheduler off the single GCE VM so gaps are noticed early.

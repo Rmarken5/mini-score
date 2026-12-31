@@ -9,11 +9,11 @@
 | --- | --- |
 | App name | Mini Score |
 | Package | `com.miniscore.app` (permanent once uploaded — change in `app.json` before first upload if you want another namespace) |
-| Version | 1.0.0 (versionCode 3) |
+| Version | 1.0.0 (versionCode 4) |
 | Category | Sports |
 | Pricing | Free |
 | Ads | No |
-| In-app purchases | No (tip link disabled in this release) |
+| In-app purchases | No (optional Ko-fi tip button; no digital perks or content unlocked) |
 | Contains user-generated content | No |
 
 ## Store listing text
@@ -51,6 +51,7 @@ SMALL ON PURPOSE
 • Opens instantly from a small on-device cache; unchanged scores cost almost no data
 • No accounts. No favorites. No settings. No ads. No tracking.
 • A footer link opens the Mini Score website in your browser
+• An optional tip button opens Ko-fi in an in-app browser tab — nothing is unlocked in return
 
 Scores are provided for personal, informational use and may be delayed.
 Not affiliated with or endorsed by the National Football League or Major League Baseball.
@@ -100,11 +101,11 @@ code) at 1080×1920. Replace them with on-device captures if Play flags them.
 - **App signing:** enroll in Play App Signing; upload `mini-score-1.0.0.aab`
   signed with the upload key.
 
-## Optional tip link
+## Tip button
 
-The "Tip the developer" footer link is hidden in this release. To enable it,
-set `EXPO_PUBLIC_TIP_URL` to an https tip page and rebuild (Android/web only;
-the link is never shown on iOS). On Google Play, keep it a direct, optional
-creator tip where 100% goes to you and the user gets no digital content,
-service, badge, or other benefit in return. Do not describe it as a charitable
-donation.
+A "♥ Tip the developer" pill in the footer opens the creator's Ko-fi page
+(`https://ko-fi.com/markenshop`, overridable with `EXPO_PUBLIC_TIP_URL`) in an
+in-app browser tab (Chrome Custom Tabs on Android); it is never shown on iOS.
+On Google Play, keep it a direct, optional creator tip where 100% goes to you
+and the user gets no digital content, service, badge, or other benefit in
+return. Do not describe it as a charitable donation.
