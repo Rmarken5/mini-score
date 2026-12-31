@@ -102,7 +102,7 @@ Other build-time configuration (see `.env.example`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EXPO_PUBLIC_WEBSITE_URL` | same as the API origin | Website opened by the footer link |
+| `EXPO_PUBLIC_WEBSITE_URL` | `https://mini-score.markenshop.dev` | Website opened by the footer link |
 | `EXPO_PUBLIC_TIP_URL` | unset (link hidden) | Optional https creator tip page; hidden on iOS |
 
 > The production Cloud Run service serves `/v1` (CORS enabled, ETag/304,

@@ -1,6 +1,6 @@
 # Mini Score — release runbook (Android)
 
-Current store build: **Mini Score 1.0.0** (versionCode `2`), package
+Current store build: **Mini Score 1.0.0** (versionCode `3`), package
 `com.miniscore.app`, minSdk 24 (Android 7.0), targetSdk 36, arm64-v8a +
 armeabi-v7a. iOS is prepared in code (`bundleIdentifier: com.miniscore.app`)
 but needs an Apple Developer account + EAS/macOS build before release.
@@ -90,9 +90,10 @@ Bump versions in `mobile/app.json` (`expo.version` and
 
 ## Operational notes
 
-- Website link uses `https://mini-score-1029850161653.us-east4.run.app` by
-  default (`EXPO_PUBLIC_WEBSITE_URL` can override before building). If you add a
-  custom domain, update both the API base URL and the website URL and rebuild.
+- Website link uses the custom domain `https://mini-score.markenshop.dev` by
+  default (`EXPO_PUBLIC_WEBSITE_URL` can override before building); the domain
+  maps to the same Cloud Run service. The API base URL still defaults to
+  `https://mini-score-1029850161653.us-east4.run.app`.
 - Tip link: hidden in 1.0.0. To enable, set `EXPO_PUBLIC_TIP_URL` to an https
   tip page (e.g. Ko-fi / PayPal.me) and rebuild; keep it a direct optional tip
   with 100% to you and no digital perks (Google Play peer-to-peer tip rule).

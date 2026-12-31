@@ -1,5 +1,6 @@
 import {
   DEFAULT_API_BASE_URL,
+  DEFAULT_WEBSITE_URL,
   resolveApiBaseUrl,
   resolveOptionalUrl,
   resolveWebsiteUrl,
@@ -20,10 +21,11 @@ describe('url configuration', () => {
     expect(resolveOptionalUrl('not a url')).toBe('');
   });
 
-  it('defaults the website URL to the service origin and accepts an override', () => {
-    expect(resolveWebsiteUrl(undefined)).toBe(DEFAULT_API_BASE_URL);
-    expect(resolveWebsiteUrl('   ')).toBe(DEFAULT_API_BASE_URL);
-    expect(resolveWebsiteUrl('ftp://nope')).toBe(DEFAULT_API_BASE_URL);
+  it('defaults the website URL to the Mini Score domain and accepts an override', () => {
+    expect(DEFAULT_WEBSITE_URL).toBe('https://mini-score.markenshop.dev');
+    expect(resolveWebsiteUrl(undefined)).toBe(DEFAULT_WEBSITE_URL);
+    expect(resolveWebsiteUrl('   ')).toBe(DEFAULT_WEBSITE_URL);
+    expect(resolveWebsiteUrl('ftp://nope')).toBe(DEFAULT_WEBSITE_URL);
     expect(resolveWebsiteUrl('https://scores.example/')).toBe('https://scores.example');
   });
 
