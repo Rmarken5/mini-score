@@ -92,6 +92,17 @@ const tomorrowFinal = makeGame({
   away: { abbr: 'NYJ', score: 7 },
   home: { abbr: 'NE', score: 10 },
 });
+const nflWithQuarters = makeGame({
+  id: 'nfl-quarters',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'BAL', score: 10 },
+  home: { abbr: 'BUF', score: 36 },
+  quarters: {
+    away: [7, 0, 3, 0],
+    home: [10, 6, 7, 13],
+  },
+});
 const mlbFinal = makeGame({
   id: 'mlb-final',
   status: 'final',
@@ -126,6 +137,7 @@ const targetNextGame = makeGame({
 });
 
 const todayBoard = makeBoard([nflFinal, nflLive, nflPre], { date: today });
+const nflQuartersBoard = makeBoard([nflWithQuarters], { date: today });
 const mlbTodayBoard = makeBoard([mlbFinal], { date: today, league: 'mlb' });
 const mlbInningsBoard = makeBoard([mlbWithInnings], { date: today, league: 'mlb' });
 const tomorrowBoard = makeBoard([tomorrowFinal], { date: tomorrow });
@@ -420,6 +432,38 @@ describe('ScoreboardScreen', () => {
     expect(within(lineScore).getByTestId('line-score-mlb-innings-home-2')).toHaveTextContent('1');
     expect(within(lineScore).getByTestId('line-score-mlb-innings-away-9')).toHaveTextContent('0');
     expect(screen.queryByTestId('line-score-nfl-final')).toBeNull();
+  });
+
+  it('shows an NFL quarter table from the API and keeps MLB innings separate', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(nflQuartersBoard, { etag: '"nfl-q"' }),
+      [scoreboardUrlFor('mlb', today)]: () =>
+        mockResponse(mlbInningsBoard, { etag: '"mlb-innings"' }),
+    });
+
+    await renderScreen();
+
+    const quarterTable = await screen.findByTestId('quarter-score-nfl-quarters');
+    expect(quarterTable).toBeOnTheScreen();
+    const header = within(quarterTable).getByTestId('quarter-score-nfl-quarters-header');
+    expect(within(header).getByTestId('quarter-score-nfl-quarters-period-1')).toHaveTextContent('1');
+    expect(within(header).getByTestId('quarter-score-nfl-quarters-period-4')).toHaveTextContent('4');
+    expect(within(header).getByTestId('quarter-score-nfl-quarters-final')).toHaveTextContent('F');
+    expect(screen.getByTestId('quarter-score-nfl-quarters-away-1')).toHaveTextContent('7');
+    expect(screen.getByTestId('quarter-score-nfl-quarters-home-4')).toHaveTextContent('13');
+    expect(screen.getByTestId('quarter-score-nfl-quarters-final-away')).toHaveTextContent('10');
+    expect(screen.getByTestId('quarter-score-nfl-quarters-final-home')).toHaveTextContent('36');
+    expect(
+      screen.getByLabelText('BAL at BUF, 10 to 36, Final, quarters: BAL 7 0 3 0, BUF 10 6 7 13'),
+    ).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^line-score-/)).toHaveLength(0);
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'MLB scores' }));
+
+    const lineScore = await screen.findByTestId('line-score-mlb-innings');
+    expect(lineScore).toBeOnTheScreen();
+    expect(within(lineScore).getByTestId('line-score-mlb-innings-home-2')).toHaveTextContent('1');
+    expect(screen.queryAllByTestId(/^quarter-score-/)).toHaveLength(0);
   });
 
   it('selects another date from the strip and queries that date', async () => {

@@ -356,7 +356,7 @@ func linescoreInning(num, awayRuns, homeRuns int) fetcher.Inning {
 	}
 }
 
-func inningsForScore(score *fetcher.FetchScoreResponse) *scoreboard.Innings {
+func inningsForScore(score *fetcher.FetchScoreResponse) *scoreboard.PeriodScores {
 	return scoreboardGameFromFetch(score).Innings
 }
 

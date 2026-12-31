@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { Game, GameStatus, TeamScore } from '../api/types';
+import type { Game, GameStatus, PeriodScores, TeamScore } from '../api/types';
 import { radius, spacing, usePalette } from '../theme';
 
 const FALLBACK_DETAIL: Record<GameStatus, string> = {
@@ -16,29 +16,47 @@ export function isWarningStatus(status: GameStatus): boolean {
   return status === 'delayed' || status === 'postponed' || status === 'canceled';
 }
 
-function formatInningValue(runs: number[], index: number): string {
-  const value = runs[index];
+function formatPeriodValue(scores: number[], index: number): string {
+  const value = scores[index];
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : '–';
 }
 
+/** Period column label: 1-4 for regulation, OT / 2OT / ... for overtime. */
+function periodLabel(period: number): string {
+  if (period <= 4) {
+    return String(period);
+  }
+  return period === 5 ? 'OT' : `${period - 4}OT`;
+}
+
+function periodSummary(game: Game, scores: PeriodScores, prefix: string): string | null {
+  const periodCount = Math.max(scores.away.length, scores.home.length);
+  if (periodCount === 0) {
+    return null;
+  }
+  const formatRow = (values: number[]) =>
+    Array.from({ length: periodCount }, (_, index) => formatPeriodValue(values, index)).join(' ');
+  return `${prefix}: ${game.away.abbr} ${formatRow(scores.away)}, ${game.home.abbr} ${formatRow(scores.home)}`;
+}
+
 function lineScoreSummary(game: Game): string | null {
-  const innings = game.innings;
-  if (!innings) {
+  if (game.quarters) {
+    const quarterSummary = periodSummary(game, game.quarters, 'quarters');
+    if (quarterSummary) {
+      return quarterSummary;
+    }
+  }
+  if (!game.innings) {
     return null;
   }
-  const inningCount = Math.max(innings.away.length, innings.home.length);
-  if (inningCount === 0) {
-    return null;
-  }
-  const formatRow = (runs: number[]) =>
-    Array.from({ length: inningCount }, (_, index) => formatInningValue(runs, index)).join(' ');
-  return `line score: ${game.away.abbr} ${formatRow(innings.away)}, ${game.home.abbr} ${formatRow(innings.home)}`;
+  return periodSummary(game, game.innings, 'line score');
 }
 
 /**
  * Screen-reader summary, e.g. "BAL at CIN, 0 to 0, Final" or
  * "BAL at CIN, 0 to 0, live, Q3 8:15". Pre-game rows omit scores because they
- * are not displayed. Games with an inning line score append a readable summary.
+ * are not displayed. Games with an inning or quarter line score append a
+ * readable summary.
  */
 export function getGameAccessibilityLabel(game: Game): string {
   const { away, home, status } = game;
@@ -107,6 +125,48 @@ export function GameRow({ game }: GameRowProps) {
   const lineScoreTeamColor = isWarn ? palette.textSecondary : palette.text;
   const lineScoreRunColor = isWarn ? palette.textSecondary : palette.text;
 
+  const quarters = game.quarters;
+  const quarterCount = quarters ? Math.max(quarters.away.length, quarters.home.length) : 0;
+  const hasQuarters = quarters !== undefined && quarterCount > 0;
+  const periodNumbers = Array.from({ length: quarterCount }, (_, index) => index + 1);
+
+  const renderQuarterTeamRow = (side: 'away' | 'home', team: TeamScore, scores: number[]) => {
+    const leads = side === 'away' ? awayLeads : homeLeads;
+    const trails = side === 'away' ? homeLeads : awayLeads;
+    const abbrColor = isWarn ? palette.textSecondary : palette.text;
+    const runColor = isWarn ? palette.textSecondary : palette.text;
+    const finalColor = isWarn || trails ? palette.textSecondary : palette.text;
+
+    return (
+      <View testID={`quarter-score-${game.id}-${side}`} style={styles.quarterRow}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.quarterTeam, { color: abbrColor }, leads && styles.leader]}
+        >
+          {team.abbr}
+        </Text>
+        {periodNumbers.map((period, index) => (
+          <Text
+            key={period}
+            testID={`quarter-score-${game.id}-${side}-${period}`}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.quarterRun, { color: runColor }]}
+          >
+            {formatPeriodValue(scores, index)}
+          </Text>
+        ))}
+        <Text
+          testID={`quarter-score-${game.id}-final-${side}`}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.quarterFinal, { color: finalColor }, leads && styles.leader]}
+        >
+          {team.score}
+        </Text>
+      </View>
+    );
+  };
+
   const renderInningRow = (side: 'away' | 'home', team: TeamScore, runs: number[]) => (
     <View testID={`line-score-${game.id}-${side}`} style={styles.lineScoreRow}>
       <Text
@@ -123,7 +183,7 @@ export function GameRow({ game }: GameRowProps) {
           maxFontSizeMultiplier={1.2}
           style={[styles.lineScoreRun, { color: lineScoreRunColor }]}
         >
-          {formatInningValue(runs, index)}
+          {formatPeriodValue(runs, index)}
         </Text>
       ))}
     </View>
@@ -172,8 +232,40 @@ export function GameRow({ game }: GameRowProps) {
       <View style={styles.topRow}>
         <View style={[styles.strip, { backgroundColor: stripColor }]} />
         <View style={styles.teams}>
-          {renderTeam('away', away)}
-          {renderTeam('home', home)}
+          {hasQuarters && quarters ? (
+            <View testID={`quarter-score-${game.id}`} style={styles.quarterScore}>
+              <View
+                testID={`quarter-score-${game.id}-header`}
+                style={[styles.quarterRow, styles.quarterHeaderRow]}
+              >
+                <View style={styles.quarterTeamSpacer} />
+                {periodNumbers.map((period) => (
+                  <Text
+                    key={period}
+                    testID={`quarter-score-${game.id}-period-${period}`}
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.quarterHeaderCell, { color: palette.textTertiary }]}
+                  >
+                    {periodLabel(period)}
+                  </Text>
+                ))}
+                <Text
+                  testID={`quarter-score-${game.id}-final`}
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.quarterHeaderCell, { color: palette.textTertiary }]}
+                >
+                  F
+                </Text>
+              </View>
+              {renderQuarterTeamRow('away', away, quarters.away)}
+              {renderQuarterTeamRow('home', home, quarters.home)}
+            </View>
+          ) : (
+            <>
+              {renderTeam('away', away)}
+              {renderTeam('home', home)}
+            </>
+          )}
         </View>
         <View style={[styles.statusColumn, { borderLeftColor: palette.divider }]}>
           <View style={styles.detailRow}>
@@ -223,6 +315,7 @@ export function GameRow({ game }: GameRowProps) {
 }
 
 const LINE_SCORE_LABEL_WIDTH = 38;
+const QUARTER_LABEL_WIDTH = 40;
 
 const styles = StyleSheet.create({
   card: {
@@ -348,5 +441,50 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
     lineHeight: 15,
+  },
+  quarterScore: {
+    justifyContent: 'center',
+  },
+  quarterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 18,
+  },
+  quarterHeaderRow: {
+    marginBottom: 1,
+  },
+  quarterTeamSpacer: {
+    width: QUARTER_LABEL_WIDTH,
+  },
+  quarterTeam: {
+    width: QUARTER_LABEL_WIDTH,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    lineHeight: 16,
+  },
+  quarterHeaderCell: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 12,
+  },
+  quarterRun: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 16,
+  },
+  quarterFinal: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 16,
   },
 });

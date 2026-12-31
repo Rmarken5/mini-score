@@ -27,6 +27,13 @@ The app lives in `mobile/` inside the Mini Score repository. The Go service in
   (inning headers `1..N`, away/home rows, extra innings supported, missing
   entries shown as `–`). NFL cards and MLB games without inning data look
   exactly as before.
+- **NFL quarter-by-quarter line scores**: when an NFL game includes per-quarter
+  scores, the card's top row shows a compact quarter table in place of the
+  simple team lines — a header (`1 2 3 4 F`, with `OT` / `2OT` / ... for
+  overtime), away/home abbreviated rows with each period's points, and the
+  final total in the `F` column (leader bold, trailing side muted). Status
+  detail, live indicator and warning styling stay on the right. Pre-game NFL
+  cards keep the simple away/home lines.
 - **Light and dark palettes** driven by the system colour scheme
   (`src/theme.ts`), system fonts, plain `StyleSheet`. No UI kit, no icon
   library, no navigation library, no Redux/Zustand, no NativeWind.
@@ -129,9 +136,16 @@ restart the dev server after changing them. The EAS build profiles in
   `{ "away": [0,0,0,0,0,0,0,0,0], "home": [0,1,2,0,2,0,0,2,0] }`.
   Index 0 is inning 1 and arrays may be longer than 9 for extra innings. It
   is omitted for NFL games and for MLB games without inning data (e.g.
-  pre-game). The parser keeps valid `innings` as a fresh copy, ignores
-  malformed `innings` without failing the scoreboard, and preserves differing
-  array lengths (the UI pads missing entries with `–`).
+  pre-game).
+- NFL games that have started/finished may include an optional `quarters` line
+  score:
+  `{ "away": [10,6,7,13], "home": [7,0,3,0] }`.
+  Index 0 is Q1; indices 4+ are overtime periods (index 4 = OT, 5 = 2OT, ...).
+  It is omitted for pre-game NFL games and all MLB games, and never appears
+  together with `innings`. The parser keeps valid `innings`/`quarters` as a
+  fresh copy (dropping extra fields), ignores malformed values without failing
+  the scoreboard, and preserves differing array lengths (the UI pads missing
+  entries with `–`).
 - Errors are `400`/`500` with `{"message": "..."}` (parsed best-effort).
 - Responses carry a strong `ETag`, `Cache-Control`, and gzip. The app sends
   `If-None-Match: <etag>` and handles `304 Not Modified` with an empty body by
@@ -186,10 +200,21 @@ Query key: `['scoreboard', league, date]`.
 - MLB games with `innings` render a compact line score under the team rows in
   the same card: a `1..N` header row above `away.abbr` / `home.abbr` run rows
   with `flex: 1` columns (no horizontal scroll; fits 9–15+ innings).
+- NFL games with `quarters` replace the simple away/home team lines in the top
+  row with a compact quarter table: a muted header (`1 2 3 4 F`; `OT`, `2OT`,
+  ... for overtime) plus two team rows with the abbreviation, centered period
+  points and the final total from `away.score` / `home.score` in the `F`
+  column. The leading final is bold for live/final games, the trailing side is
+  secondary, and warning statuses are muted. Cells use `flex: 1` so 4–6+
+  period columns fit a 390 px card without horizontal overflow; the right-hand
+  status column is unchanged. NFL pre-games without `quarters` keep the simple
+  team lines.
 - Accessibility label examples: `"BAL at CIN, 0 to 0, Final"`,
-  `"BAL at CIN, 7:05 PM"` (pre), `"KC at BUF, 10 to 14, live, Q3 8:15"`, and
-  with a line score:
-  `"MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0"`.
+  `"BAL at CIN, 7:05 PM"` (pre), `"KC at BUF, 10 to 14, live, Q3 8:15"`, with
+  an MLB line score:
+  `"MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0"`,
+  and with NFL quarters:
+  `"BAL at BUF, 10 to 36, Final, quarters: BAL 7 0 3 0, BUF 10 6 7 13"`.
 
 ### Dates
 
@@ -249,16 +274,19 @@ npm test -- --runInBand
   year boundaries, strip generation, leap day, updated-ago formatting), cache
   read/write/clear/corruption, the API client (200 persistence, conditional
   request, 304 reuse, 304-without-cache retry, HTTP errors, malformed JSON and
-  shape, network failure, timeout, abort, MLB `innings` parsing/persistence
-  and malformed-innings tolerance), `GameRow` for every status plus 9-inning,
-  extra-inning and padded line scores, `DateStrip` selection/labels,
+  shape, network failure, timeout, abort, MLB `innings` and NFL `quarters`
+  parsing/persistence and malformed-line-score tolerance), `GameRow` for every
+  status plus 9-inning, extra-inning and padded line scores, NFL quarter
+  tables (4-quarter final, overtime/2OT, padding, live, warning, pre-game),
+  `DateStrip` selection/labels,
   `DatePickerModal` (month navigation, padding,
   selection, Today, close paths), month-grid/date helper tables, the
   polling/foreground policy, and `ScoreboardScreen` (loading skeleton, rows,
   empty state, error + Retry, cached + offline banner, hydration without a
   loading flash, NFL ↔ MLB switch, date selection, calendar jump to a date
   outside the strip + strip recentring, Today shortcuts, closing the calendar
-  without picking, pull-to-refresh, 30 s live polling and background pausing).
+  without picking, pull-to-refresh, 30 s live polling and background pausing,
+  and NFL quarter tables alongside MLB inning grids).
 - **Web export check:** `npm run export:web` must succeed and emit `dist/`
   (gitignored; delete it afterwards if you like).
 

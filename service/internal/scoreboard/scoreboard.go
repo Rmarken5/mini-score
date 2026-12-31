@@ -33,18 +33,20 @@ type Team struct {
 
 // Game is a single game on a scoreboard.
 type Game struct {
-	ID        string    `json:"id"`
-	StartTime time.Time `json:"startTime"`
-	Away      Team      `json:"away"`
-	Home      Team      `json:"home"`
-	Status    Status    `json:"status"`
-	Detail    string    `json:"detail"`
-	Innings   *Innings  `json:"innings,omitempty"`
+	ID        string        `json:"id"`
+	StartTime time.Time     `json:"startTime"`
+	Away      Team          `json:"away"`
+	Home      Team          `json:"home"`
+	Status    Status        `json:"status"`
+	Detail    string        `json:"detail"`
+	Innings   *PeriodScores `json:"innings,omitempty"`
+	Quarters  *PeriodScores `json:"quarters,omitempty"`
 }
 
-// Innings is an optional per-inning line score for a game. Both slices are
-// ordered by inning and index 0 is inning 1.
-type Innings struct {
+// PeriodScores is an optional per-period line score for a game (innings for
+// MLB, quarters and overtime periods for NFL). Both slices are ordered by
+// period and index 0 is the first period.
+type PeriodScores struct {
 	Away []int `json:"away"`
 	Home []int `json:"home"`
 }

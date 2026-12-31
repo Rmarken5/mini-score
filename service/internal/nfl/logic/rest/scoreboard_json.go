@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -83,7 +84,37 @@ func nflScoreboardGame(sc score) scoreboard.Game {
 			Abbr:  sc.homeTeam.name,
 			Score: totalScore(sc.homeTeam.scores),
 		},
-		Status: status,
-		Detail: detail,
+		Status:   status,
+		Detail:   detail,
+		Quarters: nflQuarters(quarter, sc.awayTeam.scores, sc.homeTeam.scores),
 	}
+}
+
+// nflQuarters converts per-period score strings into the JSON API shape. It is
+// only present for games that have started or finished and have at least one
+// quarter score row.
+func nflQuarters(quarter string, awayScores, homeScores []string) *scoreboard.PeriodScores {
+	if quarter == "" {
+		return nil
+	}
+	periods := max(len(awayScores), len(homeScores))
+	if periods == 0 {
+		return nil
+	}
+
+	quarters := &scoreboard.PeriodScores{
+		Away: make([]int, periods),
+		Home: make([]int, periods),
+	}
+	for i, raw := range awayScores {
+		if value, err := strconv.Atoi(raw); err == nil {
+			quarters.Away[i] = value
+		}
+	}
+	for i, raw := range homeScores {
+		if value, err := strconv.Atoi(raw); err == nil {
+			quarters.Home[i] = value
+		}
+	}
+	return quarters
 }

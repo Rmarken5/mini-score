@@ -321,6 +321,187 @@ describe('parseScoreboard: innings validation', () => {
   });
 });
 
+describe('fetchScoreboard: NFL quarter line scores', () => {
+  const baseGame = {
+    id: 'nfl-1',
+    startTime: '2026-12-31T01:15:00Z',
+    away: { abbr: 'BAL', score: 10 },
+    home: { abbr: 'BUF', score: 36 },
+    status: 'final',
+    detail: 'Final',
+  };
+
+  it('parses, normalises and persists quarters while dropping unexpected fields', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          date: TEST_DATE,
+          league: 'nfl',
+          extra: 'ignored',
+          games: [
+            {
+              ...baseGame,
+              venue: 'Highmark Stadium',
+              quarters: {
+                away: [7, 0, 3, 0],
+                home: [10, 6, 7, 13],
+                extra: 'ignored',
+              },
+            },
+          ],
+        },
+        { etag: '"nfl-q1"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]).toEqual({
+      ...baseGame,
+      quarters: {
+        away: [7, 0, 3, 0],
+        home: [10, 6, 7, 13],
+      },
+    });
+    expect(Object.keys(snapshot.board.games[0] ?? {}).sort()).toEqual([
+      'away',
+      'detail',
+      'home',
+      'id',
+      'quarters',
+      'startTime',
+      'status',
+    ]);
+    expect(Object.keys(snapshot.board.games[0]?.quarters ?? {}).sort()).toEqual(['away', 'home']);
+    expect('innings' in (snapshot.board.games[0] ?? {})).toBe(false);
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('persists overtime quarter arrays and differing lengths', async () => {
+    const away = [7, 0, 3, 0, 6];
+    const home = [0, 10, 0, 0];
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          date: TEST_DATE,
+          league: 'nfl',
+          games: [{ ...baseGame, quarters: { away, home } }],
+        },
+        { etag: '"nfl-q2"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.quarters).toEqual({ away, home });
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('can omit quarters for NFL games without quarter data', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        { date: TEST_DATE, league: 'nfl', games: [baseGame] },
+        { etag: '"nfl-q3"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.quarters).toBeUndefined();
+    expect('quarters' in (snapshot.board.games[0] ?? {})).toBe(false);
+    await expect(readSnapshot('nfl', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('does not fail the scoreboard when quarters is malformed', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          date: TEST_DATE,
+          league: 'nfl',
+          games: [
+            { ...baseGame, id: 'bad-quarters', quarters: { away: [7, '0'], home: [10, 6] } },
+          ],
+        },
+        { etag: '"nfl-q4"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'nfl', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.quarters).toBeUndefined();
+    expect(snapshot.board.games[0]?.home).toEqual({ abbr: 'BUF', score: 36 });
+  });
+});
+
+describe('parseScoreboard: quarters validation', () => {
+  const baseGame = {
+    id: 'nfl-1',
+    startTime: '2026-12-31T01:15:00Z',
+    away: { abbr: 'BAL', score: 10 },
+    home: { abbr: 'BUF', score: 36 },
+    status: 'final',
+    detail: 'Final',
+  };
+
+  const parseWithQuarters = (quarters: unknown) =>
+    parseScoreboard({
+      date: TEST_DATE,
+      league: 'nfl',
+      games: [{ ...baseGame, quarters, extra: 'ignored' }],
+    }).games[0];
+
+  it('returns fresh arrays and drops extra fields inside quarters', () => {
+    const away = [7, 0, 3, 0];
+    const home = [10, 6, 7, 13];
+    const game = parseWithQuarters({ away, home, extra: 'ignored' });
+
+    expect(game?.quarters).toEqual({ away, home });
+    expect(game?.quarters?.away).not.toBe(away);
+    expect(game?.quarters?.home).not.toBe(home);
+    expect(Object.keys(game?.quarters ?? {}).sort()).toEqual(['away', 'home']);
+    expect(game && 'extra' in game).toBe(false);
+    expect(game && 'innings' in game).toBe(false);
+  });
+
+  it('keeps differing array lengths as-is and does not enforce non-negative integers', () => {
+    const game = parseWithQuarters({ away: [7, 0, -3], home: [10, 6] });
+
+    expect(game?.quarters).toEqual({ away: [7, 0, -3], home: [10, 6] });
+  });
+
+  it('omits quarters when the field is absent', () => {
+    const game = parseScoreboard({
+      date: TEST_DATE,
+      league: 'nfl',
+      games: [baseGame],
+    }).games[0];
+
+    expect(game?.quarters).toBeUndefined();
+    expect(game && 'quarters' in game).toBe(false);
+  });
+
+  it.each([
+    ['empty arrays', { away: [], home: [] }],
+    ['an empty away array', { away: [], home: [10] }],
+    ['an empty home array', { away: [7], home: [] }],
+    ['a non-numeric element', { away: [7, '0'], home: [10, 6] }],
+    ['a NaN element', { away: [7, Number.NaN], home: [10, 6] }],
+    ['an infinite element', { away: [7, 0], home: [10, Number.POSITIVE_INFINITY] }],
+    ['a null element', { away: [7, null], home: [10, 6] }],
+    ['a missing home array', { away: [7, 0] }],
+    ['a missing away array', { home: [10, 6] }],
+    ['non-object values', [7, 10]],
+    ['null', null],
+    ['a string', '7,10'],
+  ])('ignores malformed quarters (%s) without failing the payload', (_label, quarters) => {
+    const game = parseWithQuarters(quarters);
+
+    expect(game?.quarters).toBeUndefined();
+    expect(game && 'quarters' in game).toBe(false);
+    expect(game?.home).toEqual({ abbr: 'BUF', score: 36 });
+  });
+});
+
 describe('fetchScoreboard: conditional requests and 304', () => {
   it('sends If-None-Match from the cached snapshot and reuses the cached board on 304', async () => {
     const cached = makeSnapshot(board, { etag: '"v1-abc"', savedAt: 1_700_000_000_000 });
