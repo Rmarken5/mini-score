@@ -5,7 +5,7 @@ import { AppState, Linking, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 
 import { writeSnapshot } from '../../api/cache';
-import { DEFAULT_API_BASE_URL } from '../../config';
+import { DEFAULT_WEBSITE_URL } from '../../config';
 import {
   addDays,
   addMonths,
@@ -828,7 +828,7 @@ describe('ScoreboardScreen calendar date picker', () => {
       expect(screen.queryByTestId('open-tip')).toBeNull();
 
       await fireEvent.press(screen.getByLabelText('Open the Mini Score website'));
-      expect(openURL).toHaveBeenCalledWith(DEFAULT_API_BASE_URL);
+      expect(openURL).toHaveBeenCalledWith(DEFAULT_WEBSITE_URL);
     } finally {
       openURL.mockRestore();
     }

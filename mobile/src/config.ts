@@ -7,6 +7,9 @@ import { Platform } from 'react-native';
  */
 export const DEFAULT_API_BASE_URL = 'https://mini-score-1029850161653.us-east4.run.app';
 
+/** Public Mini Score website (custom domain mapped to the same service). */
+export const DEFAULT_WEBSITE_URL = 'https://mini-score.markenshop.dev';
+
 /** Normalises a configured base URL (trims whitespace and trailing slashes). */
 export function resolveApiBaseUrl(raw: string | undefined): string {
   const trimmed = raw?.trim();
@@ -27,9 +30,9 @@ export function resolveOptionalUrl(raw: string | undefined): string {
 
 export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
 
-/** Public scoreboard website linked from the app footer (defaults to the service origin). */
+/** Public scoreboard website linked from the app footer (defaults to the Mini Score domain). */
 export function resolveWebsiteUrl(raw: string | undefined): string {
-  return resolveOptionalUrl(raw) || DEFAULT_API_BASE_URL;
+  return resolveOptionalUrl(raw) || DEFAULT_WEBSITE_URL;
 }
 
 export const WEBSITE_URL = resolveWebsiteUrl(process.env.EXPO_PUBLIC_WEBSITE_URL);
