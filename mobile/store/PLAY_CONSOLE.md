@@ -3,7 +3,7 @@
 A click-by-click runbook for publishing Mini Score 1.0.0 (versionCode 2,
 package `com.miniscore.app`, targetSdk 36) on Google Play. Copy for every form
 is in [`listing.md`](listing.md); graphics are in [`assets/`](assets/); the
-privacy policy is live at <https://mini-score-1029850161653.us-east4.run.app/privacy>.
+privacy policy is live at <https://mini-score.markenshop.dev/privacy>.
 
 Checked against Play Console Help in December 2026. Google changes these forms
 from time to time — if a label differs slightly, pick the matching answer below.
@@ -64,7 +64,7 @@ Paste from [`listing.md`](listing.md):
 - **App category:** Sports
 - **Tags:** Sports / Scores / Football / Baseball (pick what the picker offers)
 - **Contact details:** developer email, website
-  `https://mini-score-1029850161653.us-east4.run.app` (phone optional)
+  `https://mini-score.markenshop.dev` (phone optional)
 - **External marketing:** opt in only if you want Google to feature the app in
   marketing — not required.
 
@@ -78,7 +78,7 @@ Score:
 
 | Declaration | Answer |
 | --- | --- |
-| **Privacy policy** | `https://mini-score-1029850161653.us-east4.run.app/privacy` |
+| **Privacy policy** | `https://mini-score.markenshop.dev/privacy` |
 | **Ads** | No, my app does not contain ads |
 | **App access** | All functionality in my app is available without special access (no login) |
 | **Content rating** | Start questionnaire → category: Sports if offered, otherwise "All other app types" → answer **No** to every violence, sexuality, nudity, language, drugs, gambling, user-generated content, and location-sharing question → submit. Expected result: **Everyone / PEGI 3 / ESRB E** |
@@ -143,7 +143,7 @@ created on/before 13 November 2023.
   (release signed, only `INTERNET` + internal permission, targetSdk 36, minSdk 24).
 - Store text + release notes + Play Console answers: [`listing.md`](listing.md).
 - Graphics: [`assets/`](assets/) — icon-512, feature graphic, four 1080×1920 screenshots.
-- Privacy policy: live at `https://mini-score-1029850161653.us-east4.run.app/privacy`
+- Privacy policy: live at `https://mini-score.markenshop.dev/privacy`
   (source `service/internal/rest/http/handlers/templates/privacy.gotmpl`; copy in
   [`privacy-policy.md`](privacy-policy.md)).
 - Keystore runbook and rebuild steps: [`../RELEASE.md`](../RELEASE.md).

@@ -2,7 +2,7 @@
 
 **Effective date:** December 30, 2026
 
-**Published at:** <https://mini-score-1029850161653.us-east4.run.app/privacy>
+**Published at:** <https://mini-score.markenshop.dev/privacy>
 (served by the Mini Score service from
 `service/internal/rest/http/handlers/templates/privacy.gotmpl`; keep the two
 copies in sync).
@@ -20,8 +20,8 @@ collect as little as possible.
 ## Network requests
 
 The app requests scoreboards over HTTPS from the Mini Score service at
-`https://mini-score-1029850161653.us-east4.run.app`, hosted on Google Cloud
-(Cloud Run). Like any web service, the hosting provider may process standard
+`https://mini-score-1029850161653.us-east4.run.app` (the public site is
+`https://mini-score.markenshop.dev`), hosted on Google Cloud (Cloud Run). Like any web service, the hosting provider may process standard
 request logs (IP address, user agent, requested path, timestamp) to operate and
 secure the service. Those logs are used only for that purpose and are not used
 to identify or track users across apps or websites.
