@@ -44,6 +44,13 @@ The app lives in `mobile/` inside the Mini Score repository. The Go service in
   game never poll.
 - **Pull-to-refresh**, safe-area handling for notches/home indicators, and a
   status bar that follows the light/dark theme.
+- **Footer links** (`src/components/AppFooter.tsx`): a quiet persistent
+  "mini-score website ↗" link opens the live scoreboard website in the browser.
+  An optional "Tip the developer" link appears only when
+  `EXPO_PUBLIC_TIP_URL` is set to an https tip page; it is never shown on iOS
+  (Apple requires in-app purchase for tips outside the US storefront). On
+  Google Play the tip must stay a direct, optional creator tip with 100% going
+  to the developer and no digital perk in return.
 
 ## Prerequisites
 
@@ -90,6 +97,13 @@ npx expo start --clear
 `EXPO_PUBLIC_*` variables are inlined into the JS bundle at build time, so
 restart the dev server after changing them. The EAS build profiles in
 `eas.json` pin the production URL explicitly.
+
+Other build-time configuration (see `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EXPO_PUBLIC_WEBSITE_URL` | same as the API origin | Website opened by the footer link |
+| `EXPO_PUBLIC_TIP_URL` | unset (link hidden) | Optional https creator tip page; hidden on iOS |
 
 > The production Cloud Run service serves `/v1` (CORS enabled, ETag/304,
 > gzip). For local backend work, copy `.env.example` to `.env.local` and point
@@ -336,11 +350,29 @@ Notes:
 - `eas submit` needs store credentials configured in your Expo account or
   supplied interactively/with `eas credentials`; no credentials or secrets live
   in this repository.
-- `android.package` and `ios.bundleIdentifier` are both `com.miniscore.app`.
-- `assets/` currently holds the placeholder template icons and splash image;
-  store-ready artwork is out of scope.
+- `android.package` and `ios.bundleIdentifier` are both `com.miniscore.app`
+  (the Android package is permanent once uploaded to Play).
+- `assets/` holds the Mini Score icon, adaptive icon layers, splash mark, and
+  favicon; store listing graphics and screenshots live in `store/assets/`.
 - `expo-splash-screen` is configured as a config plugin in `app.json` with
   light (`#F6F5F1`) and dark (`#0E1114`) backgrounds.
+
+### Local signed Android release (no EAS account needed)
+
+For a reproducible signed App Bundle (Play upload) and APK built on this
+machine, see [`RELEASE.md`](RELEASE.md). In short:
+
+```bash
+./scripts/build-android-release.sh
+# with MINI_SCORE_KEYSTORE_FILE / MINI_SCORE_KEYSTORE_PASSWORD / MINI_SCORE_KEY_ALIAS
+# / MINI_SCORE_KEY_PASSWORD set in the environment
+```
+
+The upload keystore lives outside the repo (`~/.config/mini-score-release/`),
+never commit it. The script runs a clean prebuild, injects release signing from
+those environment variables, and writes `builds/mini-score-<version>.aab` and
+`builds/mini-score-<version>.apk`. Store listing copy, privacy policy, and
+assets are in [`store/`](store/).
 
 ## Design decisions and current limits
 

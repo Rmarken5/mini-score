@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Linking, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 
 import { writeSnapshot } from '../../api/cache';
+import { DEFAULT_API_BASE_URL } from '../../config';
 import {
   addDays,
   addMonths,
@@ -811,5 +812,25 @@ describe('ScoreboardScreen calendar date picker', () => {
       scoreboardUrlFor('nfl', target),
       scoreboardUrlFor('nfl', targetDayAfter),
     ]);
+  });
+
+  it('links to the Mini Score website from the footer and hides the tip link when unconfigured', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+    try {
+      mockRoutes({
+        [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+      });
+
+      await renderScreen();
+      expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+      expect(screen.getByText('mini-score website ↗')).toBeOnTheScreen();
+      expect(screen.queryByTestId('open-tip')).toBeNull();
+
+      await fireEvent.press(screen.getByLabelText('Open the Mini Score website'));
+      expect(openURL).toHaveBeenCalledWith(DEFAULT_API_BASE_URL);
+    } finally {
+      openURL.mockRestore();
+    }
   });
 });
