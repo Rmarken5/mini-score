@@ -141,12 +141,15 @@ func TestPrivacyHandler(t *testing.T) {
 		"Data stored on your device",
 		"Children",
 		"Contact",
-		`href="https://mini-score-1029850161653.us-east4.run.app"`,
+		`href="https://mini-score.markenshop.dev"`,
 		`href="https://github.com/Rmarken5/mini-score/issues"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "us-east4.run.app") {
+		t.Errorf("body should reference the public site mini-score.markenshop.dev, not the raw Cloud Run host:\n%s", body)
 	}
 	if strings.ContainsAny(body, "\u201c\u201d\u2018\u2019") {
 		t.Errorf("body contains curly quotes:\n%s", body)

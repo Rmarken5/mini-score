@@ -20,8 +20,8 @@ collect as little as possible.
 ## Network requests
 
 The app requests scoreboards over HTTPS from the Mini Score service at
-`https://mini-score-1029850161653.us-east4.run.app` (the public site is
-`https://mini-score.markenshop.dev`), hosted on Google Cloud (Cloud Run). Like any web service, the hosting provider may process standard
+`https://mini-score.markenshop.dev`, hosted on Google Cloud (Cloud Run). Like
+any web service, the hosting provider may process standard
 request logs (IP address, user agent, requested path, timestamp) to operate and
 secure the service. Those logs are used only for that purpose and are not used
 to identify or track users across apps or websites.
