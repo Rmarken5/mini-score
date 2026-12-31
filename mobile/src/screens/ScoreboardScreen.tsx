@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -18,13 +19,19 @@ import {
   OfflineBanner,
   UpdatedAgo,
 } from '../components/BoardState';
+import { DatePickerModal } from '../components/DatePickerModal';
 import { DateStrip } from '../components/DateStrip';
 import { GameRow } from '../components/GameRow';
 import { LeagueTabs } from '../components/LeagueTabs';
 import { DATE_STRIP_DAYS_AFTER, DATE_STRIP_DAYS_BEFORE } from '../config';
 import { useScoreboard } from '../hooks/useScoreboard';
-import { buildDateStrip, formatMediumDate, todayInTimeZone } from '../lib/dates';
-import { spacing, usePalette } from '../theme';
+import {
+  buildDateStrip,
+  formatLongDate,
+  formatMediumDate,
+  todayInTimeZone,
+} from '../lib/dates';
+import { radius, spacing, usePalette } from '../theme';
 
 const keyExtractor = (game: Game): string => game.id;
 
@@ -39,6 +46,25 @@ function friendlyError(error: Error | null): string {
   return 'Something went wrong while loading scores. Please try again.';
 }
 
+/** Tiny calendar glyph drawn with Views, tinted from the active palette. */
+function CalendarGlyph({ color }: { color: string }) {
+  return (
+    <View style={[styles.calendarGlyph, { borderColor: color }]}>
+      <View style={[styles.calendarGlyphBar, { backgroundColor: color }]} />
+      <View style={styles.calendarGlyphDots}>
+        <View style={[styles.calendarGlyphDot, { backgroundColor: color }]} />
+        <View style={[styles.calendarGlyphDot, { backgroundColor: color }]} />
+        <View style={[styles.calendarGlyphDot, { backgroundColor: color }]} />
+      </View>
+    </View>
+  );
+}
+
+/** Small downward chevron drawn with a rotated bordered View. */
+function ChevronGlyph({ color }: { color: string }) {
+  return <View style={[styles.chevronGlyph, { borderColor: color }]} />;
+}
+
 /**
  * The one and only screen: wordmark header, NFL | MLB tabs, a 15-day strip,
  * and the list of games for the selected league and date.
@@ -51,11 +77,15 @@ export function ScoreboardScreen() {
   // "Today" in America/New_York is captured when the screen mounts.
   const [today] = useState(() => todayInTimeZone());
   const [selectedDate, setSelectedDate] = useState(today);
+  // The strip is centered on `anchorDate`; picking from the calendar moves it
+  // to the picked date, while strip chips only change `selectedDate`.
+  const [anchorDate, setAnchorDate] = useState(today);
+  const [pickerVisible, setPickerVisible] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const days = useMemo(
-    () => buildDateStrip(today, DATE_STRIP_DAYS_BEFORE, DATE_STRIP_DAYS_AFTER),
-    [today],
+    () => buildDateStrip(anchorDate, DATE_STRIP_DAYS_BEFORE, DATE_STRIP_DAYS_AFTER, today),
+    [anchorDate, today],
   );
 
   const { board, snapshot, isFetching, isError, error, refetch } = useScoreboard(
@@ -82,6 +112,27 @@ export function ScoreboardScreen() {
       setManualRefreshing(false);
     }
   }, [refetch]);
+
+  const handleOpenPicker = useCallback(() => {
+    setPickerVisible(true);
+  }, []);
+
+  const handleClosePicker = useCallback(() => {
+    setPickerVisible(false);
+  }, []);
+
+  // Picking a day in the calendar (including its Today button) selects it and
+  // re-centres the strip on it.
+  const handlePickDate = useCallback((dateKey: string) => {
+    setSelectedDate(dateKey);
+    setAnchorDate(dateKey);
+    setPickerVisible(false);
+  }, []);
+
+  const handleJumpToToday = useCallback(() => {
+    setSelectedDate(today);
+    setAnchorDate(today);
+  }, [today]);
 
   return (
     <View
@@ -112,9 +163,43 @@ export function ScoreboardScreen() {
       <DateStrip days={days} selectedDate={selectedDate} onSelect={setSelectedDate} />
 
       <View style={styles.metaRow}>
-        <Text testID="selected-date-label" style={[styles.metaDate, { color: palette.textSecondary }]}>
-          {formatMediumDate(selectedDate)}
-        </Text>
+        <View style={styles.metaLeft}>
+          <Pressable
+            testID="open-date-picker"
+            accessibilityRole="button"
+            accessibilityLabel={`Change date, currently ${formatLongDate(selectedDate)}`}
+            accessibilityHint="Opens a calendar to pick another date"
+            onPress={handleOpenPicker}
+            hitSlop={4}
+            style={({ pressed }) => [styles.dateButton, pressed && styles.pressed]}
+          >
+            <CalendarGlyph color={palette.textSecondary} />
+            <Text
+              testID="selected-date-label"
+              numberOfLines={1}
+              style={[styles.metaDate, { color: palette.textSecondary }]}
+            >
+              {formatMediumDate(selectedDate, today)}
+            </Text>
+            <ChevronGlyph color={palette.textTertiary} />
+          </Pressable>
+          {selectedDate !== today ? (
+            <Pressable
+              testID="jump-to-today"
+              accessibilityRole="button"
+              accessibilityLabel="Jump to today"
+              onPress={handleJumpToToday}
+              hitSlop={7}
+              style={({ pressed }) => [
+                styles.todayPill,
+                { backgroundColor: palette.accentSoft },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.todayPillText, { color: palette.accentText }]}>Today</Text>
+            </Pressable>
+          ) : null}
+        </View>
         {hasData ? <UpdatedAgo savedAt={snapshot.savedAt} /> : null}
       </View>
 
@@ -152,6 +237,13 @@ export function ScoreboardScreen() {
           }
         />
       )}
+      <DatePickerModal
+        visible={pickerVisible}
+        selectedDate={selectedDate}
+        today={today}
+        onSelect={handlePickDate}
+        onClose={handleClosePicker}
+      />
     </View>
   );
 }
@@ -197,14 +289,73 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
-    minHeight: 32,
+    paddingBottom: spacing.xs,
+    minHeight: 44,
+  },
+  metaLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: spacing.sm,
+  },
+  dateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    minHeight: 44,
+    gap: 6,
+    borderRadius: radius.sm,
+  },
+  pressed: {
+    opacity: 0.6,
   },
   metaDate: {
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.1,
+    flexShrink: 1,
+  },
+  calendarGlyph: {
+    width: 14,
+    height: 14,
+    borderWidth: 1.5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  calendarGlyphBar: {
+    height: 3.5,
+    marginTop: 2.5,
+  },
+  calendarGlyphDots: {
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    paddingHorizontal: 1.5,
+    marginTop: 2.5,
+  },
+  calendarGlyphDot: {
+    width: 2,
+    height: 2,
+    borderRadius: 1,
+  },
+  chevronGlyph: {
+    width: 5,
+    height: 5,
+    borderRightWidth: 1.5,
+    borderBottomWidth: 1.5,
+    transform: [{ rotate: '45deg' }],
+    marginTop: -3,
+  },
+  todayPill: {
+    height: 30,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   content: {
     flex: 1,

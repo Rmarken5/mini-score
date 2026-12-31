@@ -11,7 +11,17 @@ The app lives in `mobile/` inside the Mini Score repository. The Go service in
 
 - **One screen** (`src/screens/ScoreboardScreen.tsx`): `mini-score` wordmark,
   an `NFL | MLB` segmented control, a horizontally scrollable 15-day strip
-  (today − 7 … today + 7, centred on today), and the list of games.
+  (centred on today at launch), and the list of games.
+- **Month calendar for any date** (`src/components/DatePickerModal.tsx`): tap
+  the date in the meta row to open a calendar built from plain React Native
+  views and `Pressable`s (no native date-picker package). It has a fixed
+  Sunday-first 6×7 grid, previous/next month navigation and a "Today" shortcut.
+  Picking a day queries that date and re-centres the 15-day strip on it
+  (selected date − 7 … selected date + 7); while the strip is anchored on
+  another date, today's chip is only marked "Today" when it falls inside that
+  window. A "Today" pill beside the date (shown whenever another date is
+  selected) and the calendar's "Today" button both jump back to today and
+  re-centre the strip on it.
 - **Light and dark palettes** driven by the system colour scheme
   (`src/theme.ts`), system fonts, plain `StyleSheet`. No UI kit, no icon
   library, no navigation library, no Redux/Zustand, no NativeWind.
@@ -195,10 +205,11 @@ mobile/
       useAppActive.ts         AppState -> focusManager bridge, foreground flag
       useNow.ts               15 s clock for the "Updated Xs ago" label
     lib/
-      dates.ts                Eastern "today", date strip, formatting helpers
+      dates.ts                Eastern "today", date strip, month grid, formatting helpers
     components/
       LeagueTabs.tsx          NFL | MLB segmented control
-      DateStrip.tsx           15-day horizontal strip, centred on today
+      DateStrip.tsx           15-day horizontal strip, centred on today / the picked date
+      DatePickerModal.tsx     month calendar modal for jumping to any date
       GameRow.tsx             one game row
       BoardState.tsx          skeleton, error, empty, offline banner, updated-ago
     screens/
@@ -222,10 +233,13 @@ npm test -- --runInBand
   read/write/clear/corruption, the API client (200 persistence, conditional
   request, 304 reuse, 304-without-cache retry, HTTP errors, malformed JSON and
   shape, network failure, timeout, abort), `GameRow` for every status,
-  `DateStrip` selection/labels, the polling/foreground policy, and
-  `ScoreboardScreen` (loading skeleton, rows, empty state, error + Retry,
-  cached + offline banner, hydration without a loading flash, NFL ↔ MLB switch,
-  date selection, pull-to-refresh, 30 s live polling and background pausing).
+  `DateStrip` selection/labels, `DatePickerModal` (month navigation, padding,
+  selection, Today, close paths), month-grid/date helper tables, the
+  polling/foreground policy, and `ScoreboardScreen` (loading skeleton, rows,
+  empty state, error + Retry, cached + offline banner, hydration without a
+  loading flash, NFL ↔ MLB switch, date selection, calendar jump to a date
+  outside the strip + strip recentring, Today shortcuts, closing the calendar
+  without picking, pull-to-refresh, 30 s live polling and background pausing).
 - **Web export check:** `npm run export:web` must succeed and emit `dist/`
   (gitignored; delete it afterwards if you like).
 

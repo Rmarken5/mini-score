@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -23,27 +23,55 @@ interface DateStripProps {
   onSelect: (dateKey: string) => void;
 }
 
+/** Index of the chip the strip centres on: the selected day, else today. */
+export function stripCenterIndex(days: DateStripDay[], selectedDate: string): number {
+  const selectedIndex = days.findIndex((day) => day.key === selectedDate);
+  return selectedIndex >= 0 ? selectedIndex : days.findIndex((day) => day.isToday);
+}
+
 /**
  * Horizontally scrollable strip of days. The list is padded on both sides so
- * that scrolling to `todayIndex * DATE_CHIP_STRIDE` centres today's chip; that
- * happens once on first layout/content-size without animation.
+ * that scrolling to `index * DATE_CHIP_STRIDE` centres that chip without
+ * animation. The strip centres on the selected day on first layout and
+ * whenever the window of days changes (e.g. after picking a date in the
+ * calendar); pressing chips inside the same window never scrolls.
  */
 export function DateStrip({ days, selectedDate, onSelect }: DateStripProps) {
   const palette = usePalette();
   const { width } = useWindowDimensions();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const hasCentered = useRef(false);
+  const windowKeyRef = useRef<string | null>(null);
 
-  const todayIndex = days.findIndex((day) => day.isToday);
+  const firstKey = days[0]?.key ?? '';
+  const targetIndex = stripCenterIndex(days, selectedDate);
   const sidePadding = Math.max(spacing.lg, (width - DATE_CHIP_WIDTH) / 2);
 
-  const centerOnToday = useCallback(() => {
-    if (hasCentered.current || todayIndex < 0) {
+  const centerOnTarget = useCallback(() => {
+    if (hasCentered.current || targetIndex < 0) {
       return;
     }
     hasCentered.current = true;
-    scrollRef.current?.scrollTo({ x: todayIndex * DATE_CHIP_STRIDE, animated: false });
-  }, [todayIndex]);
+    scrollRef.current?.scrollTo?.({ x: targetIndex * DATE_CHIP_STRIDE, animated: false });
+  }, [targetIndex]);
+
+  // The first window is centred by the layout/content-size callbacks, exactly
+  // as before. A later window (e.g. after picking a date in the calendar) keeps
+  // the same content width, so it is re-centred here once the new chips have
+  // committed. Pressing chips inside the same window leaves the window key
+  // unchanged and never scrolls.
+  useEffect(() => {
+    if (windowKeyRef.current === null) {
+      windowKeyRef.current = firstKey;
+      return;
+    }
+    if (windowKeyRef.current === firstKey) {
+      return;
+    }
+    windowKeyRef.current = firstKey;
+    hasCentered.current = false;
+    centerOnTarget();
+  }, [firstKey, centerOnTarget]);
 
   return (
     <ScrollView
@@ -51,8 +79,8 @@ export function DateStrip({ days, selectedDate, onSelect }: DateStripProps) {
       horizontal
       style={styles.scroll}
       showsHorizontalScrollIndicator={false}
-      onLayout={centerOnToday}
-      onContentSizeChange={centerOnToday}
+      onLayout={centerOnTarget}
+      onContentSizeChange={centerOnTarget}
       contentContainerStyle={{ paddingHorizontal: sidePadding, paddingVertical: spacing.xs }}
       accessibilityLabel="Dates"
     >
