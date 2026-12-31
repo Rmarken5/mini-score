@@ -487,7 +487,7 @@ describe('ScoreboardScreen', () => {
     expect(screen.queryByLabelText('BAL at CIN, 24 to 27, Final')).toBeNull();
     expect(screen.getByLabelText(tomorrowDay.accessibilityLabel)).toBeSelected();
     expect(screen.getByLabelText(todayLabel)).not.toBeSelected();
-    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(formatMediumDate(tomorrow));
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(formatMediumDate(tomorrow, today));
     expect(fetchMock.mock.calls.map(([input]) => urlOf(input ?? ''))).toEqual([
       scoreboardUrlFor('nfl', today),
       scoreboardUrlFor('nfl', tomorrow),

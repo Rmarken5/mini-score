@@ -354,8 +354,12 @@ Notes:
   (the Android package is permanent once uploaded to Play).
 - `assets/` holds the Mini Score icon, adaptive icon layers, splash mark, and
   favicon; store listing graphics and screenshots live in `store/assets/`.
-- `expo-splash-screen` is configured as a config plugin in `app.json` with
-  light (`#F6F5F1`) and dark (`#0E1114`) backgrounds.
+  The icon borrows the MarkenShop theme (markenshop.dev): a gold (`#FDB827`)
+  outlined scoreboard frame with two team/score rows on a charcoal (`#27251F`)
+  field. The adaptive icon layers, monochrome layer, splash mark, favicon,
+  store icon, and feature graphic all use the same mark and palette.
+- `expo-splash-screen` is configured as a config plugin in `app.json` with the
+  charcoal `#27251F` splash background (same in light and dark modes).
 
 ### Local signed Android release (no EAS account needed)
 

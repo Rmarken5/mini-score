@@ -16,7 +16,7 @@
     "android": {
       "package": "com.miniscore.app",
       "adaptiveIcon": {
-        "backgroundColor": "#F6F5F1",
+        "backgroundColor": "#27251F",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -41,11 +41,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#F6F5F1",
-          "dark": {
-            "image": "./assets/splash-icon.png",
-            "backgroundColor": "#0E1114"
-          }
+          "backgroundColor": "#27251F"
         }
       ]
     ]
