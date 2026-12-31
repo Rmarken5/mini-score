@@ -41,7 +41,36 @@ func scoreboardGameFromFetch(score *fetcher.FetchScoreResponse) scoreboard.Game 
 		Home:      mlbScoreboardTeam(score.GameData.Teams.Home, score.LiveData.Linescore.Teams.Home.Runs),
 		Status:    status,
 		Detail:    mlbScoreboardDetail(score, status),
+		Innings:   mlbInningsFromLinescore(score.LiveData.Linescore.Innings),
 	}
+}
+
+// mlbInningsFromLinescore converts the MLB linescore into the JSON API shape,
+// placing each inning at index Num-1. It returns nil when no inning number
+// greater than zero is present so the field is omitted from the JSON payload.
+func mlbInningsFromLinescore(innings fetcher.Innings) *scoreboard.Innings {
+	maxInning := 0
+	for _, inning := range innings {
+		if inning.Num > maxInning {
+			maxInning = inning.Num
+		}
+	}
+	if maxInning == 0 {
+		return nil
+	}
+
+	result := &scoreboard.Innings{
+		Away: make([]int, maxInning),
+		Home: make([]int, maxInning),
+	}
+	for _, inning := range innings {
+		if inning.Num < 1 || inning.Num > maxInning {
+			continue
+		}
+		result.Away[inning.Num-1] = inning.Away.Runs
+		result.Home[inning.Num-1] = inning.Home.Runs
+	}
+	return result
 }
 
 func mlbScoreboardTeam(team fetcher.TeamData, runs int) scoreboard.Team {

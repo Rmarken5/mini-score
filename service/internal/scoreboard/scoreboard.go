@@ -39,6 +39,14 @@ type Game struct {
 	Home      Team      `json:"home"`
 	Status    Status    `json:"status"`
 	Detail    string    `json:"detail"`
+	Innings   *Innings  `json:"innings,omitempty"`
+}
+
+// Innings is an optional per-inning line score for a game. Both slices are
+// ordered by inning and index 0 is inning 1.
+type Innings struct {
+	Away []int `json:"away"`
+	Home []int `json:"home"`
 }
 
 // Board is the JSON response for a league/date scoreboard request.

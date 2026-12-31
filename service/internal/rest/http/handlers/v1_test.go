@@ -352,3 +352,79 @@ func TestV1ScoreboardJSON_CORSOnlyOnV1(t *testing.T) {
 		assert.Empty(t, rec.Header().Get(echo.HeaderAccessControlExposeHeaders))
 	})
 }
+
+func TestV1ScoreboardJSON_MLBInningsField(t *testing.T) {
+	date := time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC)
+	board := scoreboard.NewBoard(date, scoreboard.LeagueMLB, []scoreboard.Game{{
+		ID:        "823452",
+		StartTime: time.Date(2026, time.June, 15, 22, 40, 0, 0, time.UTC),
+		Away:      scoreboard.Team{Abbr: "MIA", Score: 0},
+		Home:      scoreboard.Team{Abbr: "PHI", Score: 7},
+		Status:    scoreboard.StatusFinal,
+		Detail:    "Final",
+		Innings: &scoreboard.Innings{
+			Away: []int{0, 0, 0, 0, 0, 0, 0, 0, 0},
+			Home: []int{0, 1, 2, 0, 2, 0, 0, 2, 0},
+		},
+	}})
+	e := newTestEcho(&fakeMLBFacade{board: board}, nil)
+
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/mlb/2026-06-15", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	want := `{"date":"2026-06-15","league":"mlb","games":[{"id":"823452","startTime":"2026-06-15T22:40:00Z","away":{"abbr":"MIA","score":0},"home":{"abbr":"PHI","score":7},"status":"final","detail":"Final","innings":{"away":[0,0,0,0,0,0,0,0,0],"home":[0,1,2,0,2,0,0,2,0]}}]}`
+	assert.Equal(t, want, rec.Body.String())
+}
+
+func TestV1ScoreboardJSON_InningsOmittedWhenUnknownOrNFL(t *testing.T) {
+	date := time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC)
+	game := scoreboard.Game{
+		ID:        "g1",
+		StartTime: time.Date(2026, time.June, 15, 22, 40, 0, 0, time.UTC),
+		Away:      scoreboard.Team{Abbr: "MIA", Score: 0},
+		Home:      scoreboard.Team{Abbr: "PHI", Score: 0},
+		Status:    scoreboard.StatusPre,
+		Detail:    "7:05 PM",
+	}
+	testCases := []struct {
+		name   string
+		league scoreboard.League
+		board  scoreboard.Board
+		path   string
+	}{
+		{
+			name:   "mlb pregame",
+			league: scoreboard.LeagueMLB,
+			board:  scoreboard.NewBoard(date, scoreboard.LeagueMLB, []scoreboard.Game{game}),
+			path:   "/v1/mlb/2026-06-15",
+		},
+		{
+			name:   "nfl final",
+			league: scoreboard.LeagueNFL,
+			board: scoreboard.NewBoard(date, scoreboard.LeagueNFL, []scoreboard.Game{func() scoreboard.Game {
+				g := game
+				g.Status = scoreboard.StatusFinal
+				g.Detail = "Final"
+				return g
+			}()}),
+			path: "/v1/nfl/2026-06-15",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var e *echo.Echo
+			if tc.league == scoreboard.LeagueMLB {
+				e = newTestEcho(&fakeMLBFacade{board: tc.board}, nil)
+			} else {
+				e = newTestEcho(nil, &fakeNFLFacade{board: tc.board})
+			}
+
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.NotContains(t, rec.Body.String(), `"innings"`)
+		})
+	}
+}

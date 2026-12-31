@@ -34,6 +34,14 @@ type Competitor struct {
 		DisplayName      string `json:"displayName"`
 		ShortDisplayName string `json:"shortDisplayName"`
 	} `json:"team"`
+	Linescores []Linescore `json:"linescores,omitempty"`
+}
+
+// Linescore is a single period score entry on a scoreboard competitor.
+type Linescore struct {
+	DisplayValue string  `json:"displayValue"`
+	Value        float64 `json:"value"`
+	Period       int     `json:"period"`
 }
 
 type Content struct {

@@ -53,6 +53,21 @@ func (mr *MockRequesterMockRecorder) GetGameSummary(ctx, eventID any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetGameSummary", reflect.TypeOf((*MockRequester)(nil).GetGameSummary), ctx, eventID)
 }
 
+// GetScoreboardForDateContext mocks base method.
+func (m *MockRequester) GetScoreboardForDateContext(ctx context.Context, date string) (ScoreboardResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetScoreboardForDateContext", ctx, date)
+	ret0, _ := ret[0].(ScoreboardResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetScoreboardForDateContext indicates an expected call of GetScoreboardForDateContext.
+func (mr *MockRequesterMockRecorder) GetScoreboardForDateContext(ctx, date any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScoreboardForDateContext", reflect.TypeOf((*MockRequester)(nil).GetScoreboardForDateContext), ctx, date)
+}
+
 // GetScoreboard mocks base method.
 func (m *MockRequester) GetScoreboard() (ScoreboardResponse, error) {
 	m.ctrl.T.Helper()

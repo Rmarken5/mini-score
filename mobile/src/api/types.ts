@@ -11,6 +11,11 @@ export interface TeamScore {
   score: number;
 }
 
+export interface Innings {
+  away: number[];
+  home: number[];
+}
+
 export interface Game {
   id: string;
   /** ISO 8601 kickoff/first-pitch time. */
@@ -20,6 +25,8 @@ export interface Game {
   status: GameStatus;
   /** Display-ready status text, e.g. "Top 7th", "Q3 8:15", "Final", "7:05 PM". */
   detail: string;
+  /** Per-inning runs (index 0 = inning 1). Only present for MLB games with inning data. */
+  innings?: Innings;
 }
 
 export interface Scoreboard {
@@ -70,6 +77,32 @@ function parseTeam(value: unknown, field: string): TeamScore {
   return { abbr: abbr.trim(), score };
 }
 
+function parseInningRuns(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    return undefined;
+  }
+  const runs: number[] = [];
+  for (const run of value) {
+    if (typeof run !== 'number' || !Number.isFinite(run)) {
+      return undefined;
+    }
+    runs.push(run);
+  }
+  return runs;
+}
+
+function parseInnings(value: unknown): Innings | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const away = parseInningRuns(value.away);
+  const home = parseInningRuns(value.home);
+  if (!away || !home) {
+    return undefined;
+  }
+  return { away, home };
+}
+
 function parseGame(value: unknown): Game {
   if (!isRecord(value)) {
     throw new ScoreboardParseError('Game entry is not an object.');
@@ -87,6 +120,7 @@ function parseGame(value: unknown): Game {
   if (!isGameStatus(status)) {
     throw new ScoreboardParseError('Game status is not recognised.');
   }
+  const innings = parseInnings(value.innings);
   return {
     id: id.trim(),
     startTime,
@@ -94,6 +128,7 @@ function parseGame(value: unknown): Game {
     home: parseTeam(home, 'home'),
     status,
     detail,
+    ...(innings ? { innings } : {}),
   };
 }
 

@@ -157,3 +157,61 @@ func TestRequesterGetScoreboardContextPropagatesCanceledContext(t *testing.T) {
 	_, err := req.GetScoreboardContext(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestRequesterGetScoreboardForDateContext(t *testing.T) {
+	payload := `{
+		"events": [{
+			"id": "401873026",
+			"date": "2026-11-01T18:00Z",
+			"status": {"type": {"name":"STATUS_FINAL","state":"post","completed":true}},
+			"competitions": [{
+				"competitors": [
+					{"homeAway":"home","score":"10","team":{"abbreviation":"BAL"},"linescores":[
+						{"displayValue":"7","value":7.0,"period":1},
+						{"displayValue":"0","value":0.0,"period":2}
+					]},
+					{"homeAway":"away","score":"36","team":{"abbreviation":"BUF"},"linescores":[
+						{"displayValue":"10","value":10.0,"period":1}
+					]}
+				]
+			}]
+		}]
+	}`
+
+	var gotURL string
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotURL = r.URL.String()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})}
+	req := NewRequester(zerolog.Nop(), client)
+
+	got, err := req.GetScoreboardForDateContext(context.Background(), "20261101")
+	require.NoError(t, err)
+	assert.Equal(t, scoreboardURL+"?dates=20261101", gotURL)
+	require.Len(t, got.Events, 1)
+	event := got.Events[0]
+	assert.Equal(t, "401873026", event.ID)
+	require.Len(t, event.Competitions[0].Competitors, 2)
+	home := event.Competitions[0].Competitors[0]
+	require.Len(t, home.Linescores, 2)
+	assert.Equal(t, "7", home.Linescores[0].DisplayValue)
+	assert.Equal(t, 7.0, home.Linescores[0].Value)
+	assert.Equal(t, 1, home.Linescores[0].Period)
+}
+
+func TestRequesterGetScoreboardForDateContextRequiresDate(t *testing.T) {
+	req, _ := newTestRequester(&http.Response{StatusCode: http.StatusOK, Status: `{}`}, nil)
+	_, err := req.GetScoreboardForDateContext(context.Background(), "   ")
+	require.Error(t, err)
+}
+
+func TestRequesterGetScoreboardForDateContextPropagatesCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return nil, r.Context().Err()
+	})}
+	req := NewRequester(zerolog.Nop(), client)
+	_, err := req.GetScoreboardForDateContext(ctx, "20261101")
+	require.ErrorIs(t, err, context.Canceled)
+}

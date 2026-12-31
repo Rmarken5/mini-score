@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/rs/zerolog"
 )
@@ -20,6 +21,7 @@ type (
 	Requester interface {
 		GetScoreboard() (ScoreboardResponse, error)
 		GetScoreboardContext(ctx context.Context) (ScoreboardResponse, error)
+		GetScoreboardForDateContext(ctx context.Context, date string) (ScoreboardResponse, error)
 		GetGameSummary(ctx context.Context, eventID string) (SummaryResponse, error)
 	}
 	RequesterImpl struct {
@@ -43,6 +45,22 @@ func (r *RequesterImpl) GetScoreboard() (ScoreboardResponse, error) {
 func (r *RequesterImpl) GetScoreboardContext(ctx context.Context) (ScoreboardResponse, error) {
 	var scoreboardResp ScoreboardResponse
 	if err := r.getJSON(ctx, "GetScoreboard", scoreboardURL, &scoreboardResp); err != nil {
+		return ScoreboardResponse{}, err
+	}
+	return scoreboardResp, nil
+}
+
+// GetScoreboardForDateContext fetches the ESPN scoreboard for a single date in
+// YYYYMMDD format. The ESPN date-range form returns HTTP 400, so callers must
+// query one date at a time.
+func (r *RequesterImpl) GetScoreboardForDateContext(ctx context.Context, date string) (ScoreboardResponse, error) {
+	date = strings.TrimSpace(date)
+	if date == "" {
+		return ScoreboardResponse{}, fmt.Errorf("date is required")
+	}
+	var scoreboardResp ScoreboardResponse
+	target := scoreboardURL + "?dates=" + url.QueryEscape(date)
+	if err := r.getJSON(ctx, "GetScoreboardForDate", target, &scoreboardResp); err != nil {
 		return ScoreboardResponse{}, err
 	}
 	return scoreboardResp, nil

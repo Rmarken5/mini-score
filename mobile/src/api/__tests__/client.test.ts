@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { readSnapshot, scoreboardCacheKey, writeSnapshot } from '../cache';
 import { ApiError, fetchScoreboard, scoreboardUrl } from '../client';
+import { parseScoreboard } from '../types';
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from '../../config';
 import {
   TEST_DATE,
@@ -142,6 +143,181 @@ describe('fetchScoreboard: 200 OK', () => {
 
     expect(snapshot.board).toEqual(board);
     expect(snapshot.etag).toBe('"v1"');
+  });
+});
+
+describe('fetchScoreboard: MLB inning line scores', () => {
+  const baseGame = {
+    id: 'mlb-1',
+    startTime: '2026-07-04T17:05:00Z',
+    away: { abbr: 'MIA', score: 0 },
+    home: { abbr: 'PHI', score: 7 },
+    status: 'final',
+    detail: 'Final',
+  };
+
+  it('parses, normalises and persists innings while dropping unexpected fields', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          date: TEST_DATE,
+          league: 'mlb',
+          extra: 'ignored',
+          games: [
+            {
+              ...baseGame,
+              venue: 'Citizens Bank Park',
+              innings: {
+                away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+                extra: 'ignored',
+              },
+            },
+          ],
+        },
+        { etag: '"mlb-v1"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'mlb', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]).toEqual({
+      ...baseGame,
+      innings: {
+        away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+      },
+    });
+    expect(Object.keys(snapshot.board.games[0] ?? {}).sort()).toEqual([
+      'away',
+      'detail',
+      'home',
+      'id',
+      'innings',
+      'startTime',
+      'status',
+    ]);
+    expect(Object.keys(snapshot.board.games[0]?.innings ?? {}).sort()).toEqual(['away', 'home']);
+    await expect(readSnapshot('mlb', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('persists extra-inning arrays up to 12 innings', async () => {
+    const away = [0, 1, 0, 2, 0, 0, 0, 1, 0, 0, 1, 1];
+    const home = [1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2];
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        { date: TEST_DATE, league: 'mlb', games: [{ ...baseGame, innings: { away, home } }] },
+        { etag: '"mlb-v2"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'mlb', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.innings).toEqual({ away, home });
+    await expect(readSnapshot('mlb', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('can omit innings for MLB games without inning data', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        { date: TEST_DATE, league: 'mlb', games: [baseGame] },
+        { etag: '"mlb-v3"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'mlb', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.innings).toBeUndefined();
+    expect('innings' in (snapshot.board.games[0] ?? {})).toBe(false);
+    await expect(readSnapshot('mlb', TEST_DATE)).resolves.toEqual(snapshot);
+  });
+
+  it('does not fail the scoreboard when innings is malformed', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(
+        {
+          date: TEST_DATE,
+          league: 'mlb',
+          games: [
+            { ...baseGame, id: 'bad-innings', innings: { away: [0, '1'], home: [0, 1] } },
+          ],
+        },
+        { etag: '"mlb-v4"' },
+      ),
+    );
+
+    const snapshot = await fetchScoreboard({ league: 'mlb', date: TEST_DATE });
+
+    expect(snapshot.board.games[0]?.innings).toBeUndefined();
+    expect(snapshot.board.games[0]?.home).toEqual({ abbr: 'PHI', score: 7 });
+  });
+});
+
+describe('parseScoreboard: innings validation', () => {
+  const baseGame = {
+    id: 'mlb-1',
+    startTime: '2026-07-04T17:05:00Z',
+    away: { abbr: 'MIA', score: 0 },
+    home: { abbr: 'PHI', score: 7 },
+    status: 'final',
+    detail: 'Final',
+  };
+
+  const parseWithInnings = (innings: unknown) =>
+    parseScoreboard({
+      date: TEST_DATE,
+      league: 'mlb',
+      games: [{ ...baseGame, innings, extra: 'ignored' }],
+    }).games[0];
+
+  it('returns fresh arrays and drops extra fields inside innings', () => {
+    const away = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const home = [0, 1, 2, 0, 2, 0, 0, 2, 0];
+    const game = parseWithInnings({ away, home, extra: 'ignored' });
+
+    expect(game?.innings).toEqual({ away, home });
+    expect(game?.innings?.away).not.toBe(away);
+    expect(game?.innings?.home).not.toBe(home);
+    expect(Object.keys(game?.innings ?? {}).sort()).toEqual(['away', 'home']);
+    expect(game && 'extra' in game).toBe(false);
+  });
+
+  it('keeps differing array lengths as-is and does not enforce non-negative integers', () => {
+    const game = parseWithInnings({ away: [1, 2, -1], home: [0, 1] });
+
+    expect(game?.innings).toEqual({ away: [1, 2, -1], home: [0, 1] });
+  });
+
+  it('omits innings when the field is absent', () => {
+    const game = parseScoreboard({
+      date: TEST_DATE,
+      league: 'mlb',
+      games: [baseGame],
+    }).games[0];
+
+    expect(game?.innings).toBeUndefined();
+    expect(game && 'innings' in game).toBe(false);
+  });
+
+  it.each([
+    ['empty arrays', { away: [], home: [] }],
+    ['an empty away array', { away: [], home: [0] }],
+    ['an empty home array', { away: [0], home: [] }],
+    ['a non-numeric element', { away: [0, '1'], home: [0, 1] }],
+    ['a NaN element', { away: [0, Number.NaN], home: [0, 1] }],
+    ['an infinite element', { away: [0, 1], home: [0, Number.POSITIVE_INFINITY] }],
+    ['a null element', { away: [0, null], home: [0, 1] }],
+    ['a missing home array', { away: [0, 1] }],
+    ['a missing away array', { home: [0, 1] }],
+    ['non-object values', [0, 1]],
+    ['null', null],
+    ['a string', '0,1'],
+  ])('ignores malformed innings (%s) without failing the payload', (_label, innings) => {
+    const game = parseWithInnings(innings);
+
+    expect(game?.innings).toBeUndefined();
+    expect(game && 'innings' in game).toBe(false);
+    expect(game?.home).toEqual({ abbr: 'PHI', score: 7 });
   });
 });
 
