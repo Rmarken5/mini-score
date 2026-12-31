@@ -8,8 +8,10 @@ but needs an Apple Developer account + EAS/macOS build before release.
 ## What is ready
 
 - [x] Branded app icon, adaptive icon (foreground/background/monochrome), splash
-      mark, and favicon in `mobile/assets/` (generated from the cream + green
-      "score rows" mark used in the app header).
+      mark, and favicon in `mobile/assets/`. The mark follows the MarkenShop
+      theme (markenshop.dev): gold `#FDB827` on charcoal `#27251F`, an outlined
+      scoreboard frame holding two team/score rows. Store icon and feature
+      graphic in `mobile/store/assets/` use the same theme.
 - [x] Unnecessary permissions blocked in `app.json`: storage read/write,
       `SYSTEM_ALERT_WINDOW`, `VIBRATE` (release manifest keeps only `INTERNET`).
 - [x] Release signing: upload keystore generated **outside the repo** at
