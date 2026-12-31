@@ -45,12 +45,14 @@ The app lives in `mobile/` inside the Mini Score repository. The Go service in
 - **Pull-to-refresh**, safe-area handling for notches/home indicators, and a
   status bar that follows the light/dark theme.
 - **Footer links** (`src/components/AppFooter.tsx`): a quiet persistent
-  "mini-score website ↗" link opens the live scoreboard website in the browser.
-  An optional "Tip the developer" link appears only when
-  `EXPO_PUBLIC_TIP_URL` is set to an https tip page; it is never shown on iOS
-  (Apple requires in-app purchase for tips outside the US storefront). On
-  Google Play the tip must stay a direct, optional creator tip with 100% going
-  to the developer and no digital perk in return.
+  "mini-score website ↗" link opens the live scoreboard website in the browser,
+  and a quiet "♥ Tip the developer" pill opens the creator's Ko-fi page
+  (`https://ko-fi.com/markenshop`, overridable with `EXPO_PUBLIC_TIP_URL`) in
+  an in-app browser tab (Chrome Custom Tabs on Android) with a fallback to the
+  system browser. The tip pill is never shown on iOS (Apple requires in-app
+  purchase for tips outside the US storefront). On Google Play the tip must
+  stay a direct, optional creator tip with 100% going to the developer and no
+  digital perk in return.
 
 ## Prerequisites
 
@@ -103,7 +105,7 @@ Other build-time configuration (see `.env.example`):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `EXPO_PUBLIC_WEBSITE_URL` | `https://mini-score.markenshop.dev` | Website opened by the footer link |
-| `EXPO_PUBLIC_TIP_URL` | unset (link hidden) | Optional https creator tip page; hidden on iOS |
+| `EXPO_PUBLIC_TIP_URL` | `https://ko-fi.com/markenshop` (never on iOS) | Creator tip page opened by the footer's `♥ Tip` pill in an in-app browser tab |
 
 > The production Cloud Run service serves `/v1` (CORS enabled, ETag/304,
 > gzip). For local backend work, copy `.env.example` to `.env.local` and point

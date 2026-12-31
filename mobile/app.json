@@ -22,7 +22,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 3,
+      "versionCode": 4,
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -43,7 +43,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#27251F"
         }
-      ]
+      ],
+      "expo-web-browser"
     ]
   }
 }

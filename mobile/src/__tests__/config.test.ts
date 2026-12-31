@@ -1,8 +1,10 @@
 import {
   DEFAULT_API_BASE_URL,
+  DEFAULT_TIP_URL,
   DEFAULT_WEBSITE_URL,
   resolveApiBaseUrl,
   resolveOptionalUrl,
+  resolveTipUrl,
   resolveWebsiteUrl,
 } from '../config';
 
@@ -27,6 +29,19 @@ describe('url configuration', () => {
     expect(resolveWebsiteUrl('   ')).toBe(DEFAULT_WEBSITE_URL);
     expect(resolveWebsiteUrl('ftp://nope')).toBe(DEFAULT_WEBSITE_URL);
     expect(resolveWebsiteUrl('https://scores.example/')).toBe('https://scores.example');
+  });
+
+  it('defaults the tip URL to the Ko-fi page and accepts overrides on Android/web', () => {
+    expect(DEFAULT_TIP_URL).toBe('https://ko-fi.com/markenshop');
+    expect(resolveTipUrl(undefined, 'android')).toBe(DEFAULT_TIP_URL);
+    expect(resolveTipUrl('   ', 'android')).toBe(DEFAULT_TIP_URL);
+    expect(resolveTipUrl('ftp://nope', 'web')).toBe(DEFAULT_TIP_URL);
+    expect(resolveTipUrl('https://ko-fi.com/other/', 'android')).toBe('https://ko-fi.com/other');
+  });
+
+  it('never offers an external tip page on iOS', () => {
+    expect(resolveTipUrl(undefined, 'ios')).toBe('');
+    expect(resolveTipUrl('https://ko-fi.com/markenshop', 'ios')).toBe('');
   });
 
   it('keeps the existing API base URL normalisation', () => {

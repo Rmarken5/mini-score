@@ -37,15 +37,27 @@ export function resolveWebsiteUrl(raw: string | undefined): string {
 
 export const WEBSITE_URL = resolveWebsiteUrl(process.env.EXPO_PUBLIC_WEBSITE_URL);
 
+/** Public Ko-fi tip page opened by the footer's "♥ Tip the developer" button. */
+export const DEFAULT_TIP_URL = 'https://ko-fi.com/markenshop';
+
 /**
- * Optional creator tip page linked from the app footer. It stays hidden unless
- * configured. External creator-tip links are only offered on Android/web:
- * Google Play treats a direct tip (100% to the creator, no digital benefit) as
- * a peer-to-peer payment, while iOS requires in-app purchase for tips outside
- * the US storefront, so iOS is deliberately left without the link.
+ * Resolves the creator tip page. iOS is deliberately left without the button
+ * (Apple requires in-app purchase for tips outside the US storefront), so the
+ * result is always '' there. Android and web fall back to the Ko-fi page and
+ * accept an https override via EXPO_PUBLIC_TIP_URL.
+ *
+ * On Google Play, a direct tip where 100% goes to the creator and the payer
+ * receives no digital content or service is treated as a peer-to-peer payment,
+ * so an external Ko-fi page is allowed.
  */
-export const TIP_URL =
-  Platform.OS === 'ios' ? '' : resolveOptionalUrl(process.env.EXPO_PUBLIC_TIP_URL);
+export function resolveTipUrl(raw: string | undefined, platform: string = Platform.OS): string {
+  if (platform === 'ios') {
+    return '';
+  }
+  return resolveOptionalUrl(raw) || DEFAULT_TIP_URL;
+}
+
+export const TIP_URL = resolveTipUrl(process.env.EXPO_PUBLIC_TIP_URL);
 
 /** North American sports dates are anchored to the Eastern time zone. */
 export const SCOREBOARD_TIME_ZONE = 'America/New_York';

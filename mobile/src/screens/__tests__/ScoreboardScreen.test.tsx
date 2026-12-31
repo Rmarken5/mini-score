@@ -5,7 +5,7 @@ import { AppState, Linking, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 
 import { writeSnapshot } from '../../api/cache';
-import { DEFAULT_WEBSITE_URL } from '../../config';
+import { DEFAULT_WEBSITE_URL, TIP_URL } from '../../config';
 import {
   addDays,
   addMonths,
@@ -814,7 +814,7 @@ describe('ScoreboardScreen calendar date picker', () => {
     ]);
   });
 
-  it('links to the Mini Score website from the footer and hides the tip link when unconfigured', async () => {
+  it('links to the Mini Score website and offers the tip button only where TIP_URL is set', async () => {
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
     try {
       mockRoutes({
@@ -825,7 +825,12 @@ describe('ScoreboardScreen calendar date picker', () => {
       expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
 
       expect(screen.getByText('mini-score website ↗')).toBeOnTheScreen();
-      expect(screen.queryByTestId('open-tip')).toBeNull();
+      if (TIP_URL) {
+        expect(screen.getByTestId('open-tip')).toBeOnTheScreen();
+        expect(screen.getByText('♥ Tip the developer')).toBeOnTheScreen();
+      } else {
+        expect(screen.queryByTestId('open-tip')).toBeNull();
+      }
 
       await fireEvent.press(screen.getByLabelText('Open the Mini Score website'));
       expect(openURL).toHaveBeenCalledWith(DEFAULT_WEBSITE_URL);
