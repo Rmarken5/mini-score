@@ -3,6 +3,7 @@ Web application that serves text based sport scores to clients.
 
 Endpoints:
 - `GET /` - directory page
+- `GET /privacy` - public privacy policy page (the URL used on the Google Play listing)
 - `GET /mlb` or `GET /mlb/{YYYY-MM-DD}` - MLB scores (pretty grid by default; `?format=compact` renders one line per game)
 - `GET /nfl` or `GET /nfl/{YYYY-MM-DD}` - NFL scoreboard for the Tuesday–Monday week containing the date (pretty grid by default; `?format=compact` renders one line per game)
 - `GET /v1/mlb` or `GET /v1/mlb/{YYYY-MM-DD}` - versioned read-only MLB scoreboard JSON (today when no date is given)

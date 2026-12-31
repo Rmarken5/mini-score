@@ -64,6 +64,9 @@ Bump versions in `mobile/app.json` (`expo.version` and
 
 ## Google Play upload checklist (needs your Play Console account)
 
+The full click-by-click Play Console runbook (account setup, every App content
+answer, testing tracks, production access) is in [`store/PLAY_CONSOLE.md`](store/PLAY_CONSOLE.md).
+
 1. Create the app in Play Console: name "Mini Score", default language, free,
    category Sports. Package name `com.miniscore.app` becomes permanent on first
    upload.
@@ -72,11 +75,16 @@ Bump versions in `mobile/app.json` (`expo.version` and
    yourself as a tester and install through the Play link on the phone.
 4. Store listing: copy from `store/listing.md`; upload `store/assets/icon-512.png`,
    `store/assets/feature-graphic.png`, and the four `phone-*.png` screenshots.
-5. Privacy policy: publish `store/privacy-policy.md` at a public URL (e.g.
-   GitHub Pages or any static host) and paste the URL.
+5. Privacy policy: paste `https://mini-score-1029850161653.us-east4.run.app/privacy`
+   (served by the service's `/privacy` page; copy in `store/privacy-policy.md`).
 6. App content: Data safety (no data collected/shared), content rating
    (Everyone), target audience (13+), no ads. See `store/listing.md`.
 7. Run a closed/open test track as required, then promote to production.
+   Play requires targetSdk 36+ for new apps (this build targets 36) and a higher
+   `versionCode` for every upload. Personal Play Console accounts created after
+   13 Nov 2023 must run a closed test with at least 12 testers opted in
+   continuously for 14 days before they can apply for production access
+   (organisation accounts are exempt; internal testing does not count).
 
 ## iOS (not yet releasable from this machine)
 
