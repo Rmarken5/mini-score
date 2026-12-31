@@ -1,6 +1,6 @@
 # Google Play Console setup — Mini Score
 
-A click-by-click runbook for publishing Mini Score 1.0.0 (versionCode 2,
+A click-by-click runbook for publishing Mini Score 1.0.0 (versionCode 4,
 package `com.miniscore.app`, targetSdk 36) on Google Play. Copy for every form
 is in [`listing.md`](listing.md); graphics are in [`assets/`](assets/); the
 privacy policy is live at <https://mini-score.markenshop.dev/privacy>.
@@ -83,9 +83,9 @@ Score:
 | **App access** | All functionality in my app is available without special access (no login) |
 | **Content rating** | Start questionnaire → category: Sports if offered, otherwise "All other app types" → answer **No** to every violence, sexuality, nudity, language, drugs, gambling, user-generated content, and location-sharing question → submit. Expected result: **Everyone / PEGI 3 / ESRB E** |
 | **Target audience and content** | Select age groups **13–15, 16–17, 18+** (i.e. 13+); the app is **not** designed for children under 13 → no Families policy requirements |
-| **Data safety** | "Does your app collect or share any required user data types?" → **No**; leave every data type unchecked. If asked about encryption, answer **Yes** (the app only talks HTTPS). No accounts, so no data-deletion mechanism is needed. No ads/analytics/crash SDKs are bundled |
+| **Data safety** | "Does your app collect or share any required user data types?" → **No**; leave every data type unchecked. If asked about encryption, answer **Yes** (the app only talks HTTPS). No accounts, so no data-deletion mechanism is needed. No ads/analytics/crash SDKs are bundled. The optional Ko-fi tip opens an external page in a browser tab; the app itself sends nothing to Ko-fi |
 | **Government apps** | No |
-| **Financial features** | No (the tip link is disabled in 1.0.0) |
+| **Financial features** | Select **"My app doesn't provide any financial features"**. The optional `♥ Tip the developer` pill opens the external Ko-fi page; a direct creator tip where 100% goes to the developer and the user gets no digital content or service in return is a peer-to-peer payment — not an in-app purchase and not a financial feature |
 | **Health apps** | No |
 | **News / COVID / others** | Not applicable / No |
 | **Permissions declaration** | None needed — the release manifest requests only `INTERNET` |
@@ -105,7 +105,7 @@ Data safety must be completed even though the app collects nothing.
 ## 5. Internal testing (fastest way onto your own phone)
 
 1. Test and release → Testing → **Internal testing** → Create new release.
-2. Upload the signed bundle `mini-score-1.0.0.aab` (versionCode 2).
+2. Upload the signed bundle `mini-score-1.0.0-4.aab` (versionCode 4).
 3. Release notes: paste the 1.0.0 notes from `listing.md`.
 4. Testers → create an email list containing your Google account email, save.
 5. Copy the **opt-in link**, open it on the phone, accept, then install from Play.
@@ -133,7 +133,7 @@ created on/before 13 November 2023.
 ## 7. Production release
 
 1. Test and release → **Production** → Create release (or promote the closed-track
-   bundle) using `mini-score-1.0.0.aab` / latest AAB with a new `versionCode`.
+   bundle) using `mini-score-1.0.0-4.aab` / latest AAB with a new `versionCode`.
 2. Confirm countries/regions (all countries is fine for a free sports scoreboard).
 3. Review and roll out. First review is typically a few days.
 
@@ -152,7 +152,9 @@ created on/before 13 November 2023.
 
 - [ ] The app name / short description do not use NFL/MLB marks or imply affiliation.
 - [ ] Privacy policy URL opens logged-out in a private window over HTTPS.
-- [ ] Uploaded AAB is the signed release bundle (not the debug APK) with `versionCode` ≥ 2.
+- [ ] Uploaded AAB is the signed release bundle (not the debug APK) with `versionCode` ≥ 4.
 - [ ] Icon, feature graphic, and screenshots match the current app UI.
 - [ ] Data safety says no data collected/shared; content rating is completed.
+- [ ] Financial features declaration is completed; in-app purchases = No, and the
+      Ko-fi tip is described as a direct creator tip with no digital perks.
 - [ ] Test your own install from the internal-testing opt-in link on a device.
