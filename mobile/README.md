@@ -22,6 +22,11 @@ The app lives in `mobile/` inside the Mini Score repository. The Go service in
   window. A "Today" pill beside the date (shown whenever another date is
   selected) and the calendar's "Today" button both jump back to today and
   re-centre the strip on it.
+- **MLB inning line scores**: when an MLB game includes per-inning runs, its
+  card shows a compact baseball-style line-score grid under the team rows
+  (inning headers `1..N`, away/home rows, extra innings supported, missing
+  entries shown as `–`). NFL cards and MLB games without inning data look
+  exactly as before.
 - **Light and dark palettes** driven by the system colour scheme
   (`src/theme.ts`), system fonts, plain `StyleSheet`. No UI kit, no icon
   library, no navigation library, no Redux/Zustand, no NativeWind.
@@ -120,6 +125,13 @@ restart the dev server after changing them. The EAS build profiles in
 - `status` is one of `pre | live | final | delayed | postponed | canceled`.
 - `detail` is display-ready text (e.g. `"Top 7th"`, `"Q3 8:15"`, `"Final"`,
   `"7:05 PM"`, `"Postponed"`). Scores are `0` for pre games.
+- MLB games may include an optional `innings` line score:
+  `{ "away": [0,0,0,0,0,0,0,0,0], "home": [0,1,2,0,2,0,0,2,0] }`.
+  Index 0 is inning 1 and arrays may be longer than 9 for extra innings. It
+  is omitted for NFL games and for MLB games without inning data (e.g.
+  pre-game). The parser keeps valid `innings` as a fresh copy, ignores
+  malformed `innings` without failing the scoreboard, and preserves differing
+  array lengths (the UI pads missing entries with `–`).
 - Errors are `400`/`500` with `{"message": "..."}` (parsed best-effort).
 - Responses carry a strong `ETag`, `Cache-Control`, and gzip. The app sends
   `If-None-Match: <etag>` and handles `304 Not Modified` with an empty body by
@@ -171,8 +183,13 @@ Query key: `['scoreboard', league, date]`.
 - `final`: scores shown, higher score bold; ties keep both equally weighted.
 - `delayed` / `postponed` / `canceled`: muted surface and text, amber strip and
   amber `detail`; a leading score is never bolded.
+- MLB games with `innings` render a compact line score under the team rows in
+  the same card: a `1..N` header row above `away.abbr` / `home.abbr` run rows
+  with `flex: 1` columns (no horizontal scroll; fits 9–15+ innings).
 - Accessibility label examples: `"BAL at CIN, 0 to 0, Final"`,
-  `"BAL at CIN, 7:05 PM"` (pre), `"KC at BUF, 10 to 14, live, Q3 8:15"`.
+  `"BAL at CIN, 7:05 PM"` (pre), `"KC at BUF, 10 to 14, live, Q3 8:15"`, and
+  with a line score:
+  `"MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0"`.
 
 ### Dates
 
@@ -232,8 +249,10 @@ npm test -- --runInBand
   year boundaries, strip generation, leap day, updated-ago formatting), cache
   read/write/clear/corruption, the API client (200 persistence, conditional
   request, 304 reuse, 304-without-cache retry, HTTP errors, malformed JSON and
-  shape, network failure, timeout, abort), `GameRow` for every status,
-  `DateStrip` selection/labels, `DatePickerModal` (month navigation, padding,
+  shape, network failure, timeout, abort, MLB `innings` parsing/persistence
+  and malformed-innings tolerance), `GameRow` for every status plus 9-inning,
+  extra-inning and padded line scores, `DateStrip` selection/labels,
+  `DatePickerModal` (month navigation, padding,
   selection, Today, close paths), month-grid/date helper tables, the
   polling/foreground policy, and `ScoreboardScreen` (loading skeleton, rows,
   empty state, error + Retry, cached + offline banner, hydration without a

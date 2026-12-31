@@ -56,6 +56,21 @@ Response schema:
   `canceled`.
 - `detail` is a display-ready short string (for example `Final`, `Delayed`,
   `Top 7th`, `Q4 05:43`, `Thu, 8:15 PM`, or `TBD`).
+- `innings` is optional and only present for MLB games that have at least one
+  known inning; it is omitted for pre-game MLB games and all NFL games. It has
+  `away` and `home` arrays of per-inning runs where index `0` is inning 1:
+
+```json
+{
+  "id": "823452",
+  "startTime": "2026-06-15T22:40:00Z",
+  "away": {"abbr": "MIA", "score": 0},
+  "home": {"abbr": "PHI", "score": 7},
+  "status": "final",
+  "detail": "Final",
+  "innings": {"away": [0, 0, 0, 0, 0, 0, 0, 0, 0], "home": [0, 1, 2, 0, 2, 0, 0, 2, 0]}
+}
+```
 
 Responses use `application/json; charset=utf-8` and share the existing HTTP
 caching layer: strong quoted `ETag` (variants `mlb:json` and `nfl:json`),
@@ -190,6 +205,41 @@ Optional service settings:
 The HTTP server listens on `:8080` by default. Set `ADDR` (for example
 `ADDR=:9090`) to override the listen address, or set `PORT` (for example
 `PORT=9090`) to change just the port.
+
+## NFL backfill
+
+`service/cmd/nflbackfill` backfills completed NFL games for an inclusive range
+of America/New_York calendar dates from ESPN scoreboards. It marks games final
+(`F` / `Final`), repairs placeholder start times, and writes quarter-by-quarter
+scores including overtime periods; it skips non-final games (live, scheduled,
+postponed, canceled) without touching their rows, and skips final events whose
+abbreviations are not NFL teams (for example the Pro Bowl) without treating
+them as errors.
+
+The command is idempotent: existing final games with matching start times are
+not updated, and quarter score upserts are conditional no-ops when scores are
+unchanged. Transient date fetch failures are retried and reported while other
+dates still apply.
+
+It uses the same required `POSTGRES_*` environment variables (and optional
+`DB_*` pool settings) as the server and scheduler:
+
+```sh
+go run ./service/cmd/nflbackfill --from 2026-01-12 --to 2026-12-30
+go run ./service/cmd/nflbackfill --from 2026-01-12 --to 2026-12-30 --dry-run
+```
+
+- `--from` is required (`YYYY-MM-DD`).
+- `--to` defaults to today in America/New_York.
+- `--workers` controls concurrent scoreboard fetches (1–8, default `4`).
+- `--dry-run` fetches and validates but performs no database writes, while
+  still reporting what would be inserted, updated, or unchanged.
+
+A Makefile shortcut is available too:
+
+```sh
+make backfill-nfl FROM=2026-01-12 TO=2026-12-30 ARGS=--dry-run
+```
 
 ### Migrations
 

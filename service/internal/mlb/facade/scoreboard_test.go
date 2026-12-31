@@ -347,3 +347,134 @@ func TestScoreFacadeImpl_ScoreboardFallback(t *testing.T) {
 		assert.Empty(t, board.Games)
 	})
 }
+
+func linescoreInning(num, awayRuns, homeRuns int) fetcher.Inning {
+	return fetcher.Inning{
+		Num:  num,
+		Away: fetcher.Away{Runs: awayRuns},
+		Home: fetcher.Home{Runs: homeRuns},
+	}
+}
+
+func inningsForScore(score *fetcher.FetchScoreResponse) *scoreboard.Innings {
+	return scoreboardGameFromFetch(score).Innings
+}
+
+func TestScoreboardGameFromFetch_InningsNineInnings(t *testing.T) {
+	score := sampleFetchScore()
+	var innings fetcher.Innings
+	for i := 1; i <= 9; i++ {
+		innings = append(innings, linescoreInning(i, i%3, (i+1)%4))
+	}
+	score.LiveData.Linescore.Innings = innings
+
+	got := inningsForScore(score)
+	require.NotNil(t, got)
+	assert.Equal(t, []int{1, 2, 0, 1, 2, 0, 1, 2, 0}, got.Away)
+	assert.Equal(t, []int{2, 3, 0, 1, 2, 3, 0, 1, 2}, got.Home)
+}
+
+func TestScoreboardGameFromFetch_InningsExtraInnings(t *testing.T) {
+	score := sampleFetchScore()
+	var innings fetcher.Innings
+	for i := 1; i <= 12; i++ {
+		innings = append(innings, linescoreInning(i, i, i+1))
+	}
+	score.LiveData.Linescore.Innings = innings
+
+	got := inningsForScore(score)
+	require.NotNil(t, got)
+	require.Len(t, got.Away, 12)
+	require.Len(t, got.Home, 12)
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, got.Away)
+	assert.Equal(t, []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, got.Home)
+}
+
+func TestScoreboardGameFromFetch_InningsShortGame(t *testing.T) {
+	score := sampleFetchScore()
+	score.LiveData.Linescore.Innings = fetcher.Innings{
+		linescoreInning(1, 1, 0),
+		linescoreInning(2, 0, 2),
+		linescoreInning(3, 3, 0),
+		linescoreInning(4, 0, 1),
+		linescoreInning(5, 2, 0),
+	}
+
+	got := inningsForScore(score)
+	require.NotNil(t, got)
+	assert.Equal(t, []int{1, 0, 3, 0, 2}, got.Away)
+	assert.Equal(t, []int{0, 2, 0, 1, 0}, got.Home)
+}
+
+func TestScoreboardGameFromFetch_InningsUnorderedDuplicatesAndInvalidNumbers(t *testing.T) {
+	score := sampleFetchScore()
+	score.LiveData.Linescore.Innings = fetcher.Innings{
+		linescoreInning(3, 3, 30),
+		linescoreInning(0, 9, 9),
+		linescoreInning(1, 1, 10),
+		linescoreInning(2, 2, 20),
+		linescoreInning(2, 4, 40), // duplicate: last valid wins
+		linescoreInning(-1, 8, 80),
+	}
+
+	got := inningsForScore(score)
+	require.NotNil(t, got)
+	assert.Equal(t, []int{1, 4, 3}, got.Away)
+	assert.Equal(t, []int{10, 40, 30}, got.Home)
+}
+
+func TestScoreboardGameFromFetch_InningsAllZeroRowsIncluded(t *testing.T) {
+	score := sampleFetchScore()
+	var innings fetcher.Innings
+	for i := 1; i <= 9; i++ {
+		innings = append(innings, linescoreInning(i, 0, 0))
+	}
+	score.LiveData.Linescore.Innings = innings
+
+	got := inningsForScore(score)
+	require.NotNil(t, got)
+	assert.Equal(t, make([]int, 9), got.Away)
+	assert.Equal(t, make([]int, 9), got.Home)
+}
+
+func TestScoreboardGameFromFetch_InningsEmptyOrNonPositiveIsNil(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		innings fetcher.Innings
+	}{
+		{name: "nil"},
+		{name: "empty", innings: fetcher.Innings{}},
+		{name: "non-positive numbers", innings: fetcher.Innings{
+			linescoreInning(0, 1, 2),
+			linescoreInning(-2, 3, 4),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			score := sampleFetchScore()
+			score.LiveData.Linescore.Innings = tc.innings
+			assert.Nil(t, inningsForScore(score))
+		})
+	}
+}
+
+func TestScoreboardGameFromFetch_InningsFromDatabaseReader(t *testing.T) {
+	date := time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC)
+	reader := &fakeReader{
+		games: []repository.Game{
+			testGame("823452", "MIA", "PHI", "F", "Final", time.Date(2026, time.June, 15, 22, 40, 0, 0, time.UTC), 0, 7),
+		},
+		innings: []repository.InningScore{
+			{GameID: "823452", Half: "home", Inning: 2, Runs: 1},
+			{GameID: "823452", Half: "away", Inning: 1, Runs: 0},
+			{GameID: "823452", Half: "home", Inning: 1, Runs: 0},
+		},
+	}
+	facade := newScoreFacadeWithReader(zerolog.Nop(), reader)
+
+	board, err := facade.Scoreboard(context.Background(), date)
+	require.NoError(t, err)
+	require.Len(t, board.Games, 1)
+	require.NotNil(t, board.Games[0].Innings)
+	assert.Equal(t, []int{0, 0}, board.Games[0].Innings.Away)
+	assert.Equal(t, []int{0, 1}, board.Games[0].Innings.Home)
+}

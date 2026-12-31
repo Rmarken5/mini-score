@@ -124,6 +124,178 @@ describe('GameRow', () => {
     expect(screen.getAllByText('0')).toHaveLength(2);
     expect(screen.getByText('Postponed')).toBeOnTheScreen();
   });
+
+  it('renders a standard 9-inning MLB line score with header numbers and both rows', async () => {
+    const game = makeGame({
+      id: 'mlb-1',
+      status: 'final',
+      detail: 'Final',
+      away: { abbr: 'MIA', score: 0 },
+      home: { abbr: 'PHI', score: 7 },
+      innings: {
+        away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const lineScore = screen.getByTestId('line-score-mlb-1');
+    const header = within(lineScore).getByTestId('line-score-mlb-1-header');
+    expect(within(header).getAllByText(/^\d+$/)).toHaveLength(9);
+    for (let inning = 1; inning <= 9; inning += 1) {
+      const headerCell = within(header).getByTestId(`line-score-mlb-1-inning-${inning}`);
+      expect(headerCell).toHaveTextContent(String(inning));
+      expect(headerCell).toHaveStyle({ color: lightPalette.textTertiary, fontVariant: ['tabular-nums'] });
+    }
+    expect(within(header).queryByText('10')).toBeNull();
+
+    const awayRow = within(lineScore).getByTestId('line-score-mlb-1-away');
+    const homeRow = within(lineScore).getByTestId('line-score-mlb-1-home');
+    expect(within(awayRow).getByText('MIA')).toBeOnTheScreen();
+    expect(within(homeRow).getByText('PHI')).toBeOnTheScreen();
+
+    const awayRuns = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const homeRuns = [0, 1, 2, 0, 2, 0, 0, 2, 0];
+    for (let inning = 1; inning <= 9; inning += 1) {
+      const awayCell = within(lineScore).getByTestId(`line-score-mlb-1-away-${inning}`);
+      const homeCell = within(lineScore).getByTestId(`line-score-mlb-1-home-${inning}`);
+      expect(awayCell).toHaveTextContent(String(awayRuns[inning - 1]));
+      expect(homeCell).toHaveTextContent(String(homeRuns[inning - 1]));
+      expect(homeCell).toHaveStyle({ color: lightPalette.text, fontVariant: ['tabular-nums'] });
+    }
+
+    // The top section is unchanged and still present above the line score.
+    const row = screen.getByTestId('game-row-mlb-1');
+    expect(within(row).getByText('Final')).toBeOnTheScreen();
+    expect(within(row).getAllByText('MIA')).toHaveLength(2);
+    expect(within(row).getAllByText('PHI')).toHaveLength(2);
+    expect(
+      screen.getByLabelText(
+        'MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('renders all columns for extra-inning games (10-12)', async () => {
+    const game = makeGame({
+      id: 'mlb-extra',
+      status: 'final',
+      detail: 'Final/12',
+      away: { abbr: 'NYY', score: 5 },
+      home: { abbr: 'BOS', score: 6 },
+      innings: {
+        away: [0, 1, 0, 2, 0, 0, 0, 1, 0, 0, 1, 0],
+        home: [1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 3],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const lineScore = screen.getByTestId('line-score-mlb-extra');
+    const header = within(lineScore).getByTestId('line-score-mlb-extra-header');
+    expect(within(header).getAllByText(/^\d+$/)).toHaveLength(12);
+    expect(within(header).getByText('10')).toBeOnTheScreen();
+    expect(within(header).getByText('11')).toBeOnTheScreen();
+    expect(within(header).getByText('12')).toBeOnTheScreen();
+    expect(within(header).queryByText('13')).toBeNull();
+    expect(within(lineScore).getByTestId('line-score-mlb-extra-away-11')).toHaveTextContent('1');
+    expect(within(lineScore).getByTestId('line-score-mlb-extra-home-12')).toHaveTextContent('3');
+    expect(within(lineScore).queryByText('–')).toBeNull();
+  });
+
+  it('pads differing array lengths with an en dash', async () => {
+    const game = makeGame({
+      id: 'mlb-pad',
+      status: 'final',
+      detail: 'Final',
+      away: { abbr: 'MIA', score: 3 },
+      home: { abbr: 'PHI', score: 3 },
+      innings: { away: [1, 2], home: [0, 1, 2, 0] },
+    });
+    await render(<GameRow game={game} />);
+
+    const lineScore = screen.getByTestId('line-score-mlb-pad');
+    const header = within(lineScore).getByTestId('line-score-mlb-pad-header');
+    expect(within(header).getAllByText(/^\d+$/)).toHaveLength(4);
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-away-1')).toHaveTextContent('1');
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-away-2')).toHaveTextContent('2');
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-away-3')).toHaveTextContent('–');
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-away-4')).toHaveTextContent('–');
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-home-3')).toHaveTextContent('2');
+    expect(within(lineScore).getByTestId('line-score-mlb-pad-home-4')).toHaveTextContent('0');
+    expect(screen.getByLabelText('MIA at PHI, 3 to 3, Final, line score: MIA 1 2 – –, PHI 0 1 2 0')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['an NFL game without innings', { status: 'final' as const, detail: 'Final', away: { abbr: 'BAL', score: 24 }, home: { abbr: 'CIN', score: 27 } }],
+    ['an MLB pre-game without innings', { status: 'pre' as const, detail: '7:05 PM', away: { abbr: 'MIA', score: 0 }, home: { abbr: 'PHI', score: 0 } }],
+    ['a game with empty inning arrays', { status: 'final' as const, detail: 'Final', innings: { away: [], home: [] } }],
+  ])('renders no line-score block for %s', async (_label, overrides) => {
+    const game = makeGame({ id: 'no-innings', ...overrides });
+    await render(<GameRow game={game} />);
+
+    expect(screen.queryAllByTestId(/^line-score-/)).toHaveLength(0);
+    expect(screen.queryByText('–')).toBeNull();
+    expect(screen.getByTestId('game-row-no-innings')).toBeOnTheScreen();
+    expect(screen.getByLabelText(getGameAccessibilityLabel(game))).toBeOnTheScreen();
+  });
+
+  it('keeps live styling and accessibility while showing a line score', async () => {
+    const game = makeGame({
+      id: 'mlb-live',
+      status: 'live',
+      detail: 'Top 7th',
+      away: { abbr: 'MIA', score: 2 },
+      home: { abbr: 'PHI', score: 4 },
+      innings: {
+        away: [1, 0, 1, 0, 0, 0, 0],
+        home: [0, 2, 2, 0, 0, 0, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const row = screen.getByTestId('game-row-mlb-live');
+    expect(within(row).getByTestId('live-indicator')).toBeOnTheScreen();
+    expect(screen.getByText('Top 7th')).toHaveStyle({ color: lightPalette.live, fontWeight: '800' });
+    expect(screen.getByTestId('line-score-mlb-live')).toBeOnTheScreen();
+    expect(screen.getByTestId('line-score-mlb-live-home-3')).toHaveTextContent('2');
+    expect(
+      screen.getByLabelText(
+        'MIA at PHI, 2 to 4, live, Top 7th, line score: MIA 1 0 1 0 0 0 0, PHI 0 2 2 0 0 0 0',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText('MIA')).toHaveLength(2);
+    expect(screen.getAllByText('PHI')).toHaveLength(2);
+    expect(screen.getAllByText('MIA')[0]).toHaveStyle({ fontWeight: '600' });
+    expect(screen.getAllByText('PHI')[0]).toHaveStyle({ fontWeight: '800' });
+  });
+
+  it('keeps warning styling while showing a line score', async () => {
+    const game = makeGame({
+      id: 'mlb-warn',
+      status: 'delayed',
+      detail: 'Rain delay',
+      away: { abbr: 'MIA', score: 3 },
+      home: { abbr: 'PHI', score: 0 },
+      innings: {
+        away: [1, 0, 1, 1, 0, 0, 0, 0, 0],
+        home: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const row = screen.getByTestId('game-row-mlb-warn');
+    expect(within(row).getByText('Rain delay')).toHaveStyle({ color: lightPalette.warn });
+    expect(screen.getByTestId('line-score-mlb-warn')).toBeOnTheScreen();
+    expect(screen.getByTestId('line-score-mlb-warn-away-4')).toHaveTextContent('1');
+    for (const abbr of screen.getAllByText('MIA')) {
+      expect(abbr).toHaveStyle({ color: lightPalette.textSecondary });
+    }
+    expect(
+      screen.getByLabelText(
+        'MIA at PHI, 3 to 0, Rain delay, line score: MIA 1 0 1 1 0 0 0 0 0, PHI 0 0 0 0 0 0 0 0 0',
+      ),
+    ).toBeOnTheScreen();
+  });
 });
 
 describe('getGameAccessibilityLabel', () => {
@@ -147,6 +319,63 @@ describe('getGameAccessibilityLabel', () => {
         makeGame({ id: '3', status: 'final', detail: 'Final', away: { abbr: 'BAL', score: 0 }, home: { abbr: 'CIN', score: 0 } }),
       ),
     ).toBe('BAL at CIN, 0 to 0, Final');
+  });
+
+  it('appends a line score summary when innings are present', () => {
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'mlb-line',
+          status: 'final',
+          detail: 'Final',
+          away: { abbr: 'MIA', score: 0 },
+          home: { abbr: 'PHI', score: 7 },
+          innings: {
+            away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+            home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+          },
+        }),
+      ),
+    ).toBe('MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0');
+
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'mlb-live-line',
+          status: 'live',
+          detail: 'Top 7th',
+          away: { abbr: 'NYY', score: 2 },
+          home: { abbr: 'BOS', score: 4 },
+          innings: { away: [1, 0, 1], home: [0, 2, 2, 1] },
+        }),
+      ),
+    ).toBe('NYY at BOS, 2 to 4, live, Top 7th, line score: NYY 1 0 1 –, BOS 0 2 2 1');
+  });
+
+  it('leaves labels unchanged when innings are absent or empty', () => {
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'nfl',
+          status: 'final',
+          detail: 'Final',
+          away: { abbr: 'BAL', score: 24 },
+          home: { abbr: 'CIN', score: 27 },
+        }),
+      ),
+    ).toBe('BAL at CIN, 24 to 27, Final');
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'mlb-empty',
+          status: 'final',
+          detail: 'Final',
+          away: { abbr: 'MIA', score: 0 },
+          home: { abbr: 'PHI', score: 7 },
+          innings: { away: [], home: [] },
+        }),
+      ),
+    ).toBe('MIA at PHI, 0 to 7, Final');
   });
 
   it('falls back to a status word when detail is blank', () => {

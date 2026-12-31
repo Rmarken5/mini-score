@@ -53,6 +53,10 @@ test-integration:
 bench:
 	$(GO) test -run '^$$' -bench . -benchmem ./...
 
+.PHONY: backfill-nfl
+backfill-nfl:
+	$(GO) run ./service/cmd/nflbackfill --from "$(FROM)" $(if $(TO),--to "$(TO)") $(ARGS)
+
 .PHONY: mobile-check
 mobile-check:
 	cd mobile && npm run typecheck && npm test -- --runInBand

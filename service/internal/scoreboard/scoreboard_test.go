@@ -61,6 +61,43 @@ func TestBoardJSONStatusEnumValues(t *testing.T) {
 	}
 }
 
+func TestBoardJSONInningsShapeAndOmission(t *testing.T) {
+	start := time.Date(2026, time.June, 15, 22, 40, 0, 0, time.UTC)
+	withInnings := NewBoard(
+		time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC),
+		LeagueMLB,
+		[]Game{{
+			ID:        "823452",
+			StartTime: start,
+			Away:      Team{Abbr: "MIA", Score: 0},
+			Home:      Team{Abbr: "PHI", Score: 7},
+			Status:    StatusFinal,
+			Detail:    "Final",
+			Innings:   &Innings{Away: []int{0, 0, 0, 0, 0, 0, 0, 0, 0}, Home: []int{0, 1, 2, 0, 2, 0, 0, 2, 0}},
+		}},
+	)
+	data, err := json.Marshal(withInnings)
+	require.NoError(t, err)
+	want := `{"date":"2026-06-15","league":"mlb","games":[{"id":"823452","startTime":"2026-06-15T22:40:00Z","away":{"abbr":"MIA","score":0},"home":{"abbr":"PHI","score":7},"status":"final","detail":"Final","innings":{"away":[0,0,0,0,0,0,0,0,0],"home":[0,1,2,0,2,0,0,2,0]}}]}`
+	assert.Equal(t, want, string(data))
+
+	withoutInnings := NewBoard(
+		time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC),
+		LeagueMLB,
+		[]Game{{
+			ID:        "823452",
+			StartTime: start,
+			Away:      Team{Abbr: "MIA", Score: 0},
+			Home:      Team{Abbr: "PHI", Score: 0},
+			Status:    StatusPre,
+			Detail:    "7:05 PM",
+		}},
+	)
+	data, err = json.Marshal(withoutInnings)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), `"innings"`)
+}
+
 func TestSortGames(t *testing.T) {
 	early := time.Date(2026, time.September, 10, 20, 0, 0, 0, time.UTC)
 	late := early.Add(time.Hour)

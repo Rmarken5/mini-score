@@ -47,6 +47,14 @@ type (
 		now                  func() time.Time
 		summaryCache         map[string]string
 		summaryCacheLock     sync.Mutex
+
+		// DryRun makes Backfill fetch, validate, and summarize without
+		// performing any database writes.
+		DryRun bool
+		// backfillAttempts and backfillRetryDelay tune Backfill date fetch
+		// retries; zero values use the defaults.
+		backfillAttempts   int
+		backfillRetryDelay time.Duration
 	}
 )
 

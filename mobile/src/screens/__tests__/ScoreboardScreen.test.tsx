@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 
@@ -99,6 +99,17 @@ const mlbFinal = makeGame({
   away: { abbr: 'NYY', score: 3 },
   home: { abbr: 'BOS', score: 5 },
 });
+const mlbWithInnings = makeGame({
+  id: 'mlb-innings',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'MIA', score: 0 },
+  home: { abbr: 'PHI', score: 7 },
+  innings: {
+    away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+  },
+});
 const targetGame = makeGame({
   id: 'nfl-target',
   status: 'final',
@@ -116,6 +127,7 @@ const targetNextGame = makeGame({
 
 const todayBoard = makeBoard([nflFinal, nflLive, nflPre], { date: today });
 const mlbTodayBoard = makeBoard([mlbFinal], { date: today, league: 'mlb' });
+const mlbInningsBoard = makeBoard([mlbWithInnings], { date: today, league: 'mlb' });
 const tomorrowBoard = makeBoard([tomorrowFinal], { date: tomorrow });
 const targetBoard = makeBoard([targetGame], { date: target });
 const targetNextBoard = makeBoard([targetNextGame], { date: targetDayAfter });
@@ -381,6 +393,33 @@ describe('ScoreboardScreen', () => {
     expect(screen.queryByTestId('board-loading')).toBeNull();
     expect(screen.getByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows an MLB line score from the API and no line score for NFL games', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"nfl"' }),
+      [scoreboardUrlFor('mlb', today)]: () =>
+        mockResponse(mlbInningsBoard, { etag: '"mlb-innings"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^line-score-/)).toHaveLength(0);
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'MLB scores' }));
+
+    const lineScore = await screen.findByTestId('line-score-mlb-innings');
+    expect(lineScore).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(
+        'MIA at PHI, 0 to 7, Final, line score: MIA 0 0 0 0 0 0 0 0 0, PHI 0 1 2 0 2 0 0 2 0',
+      ),
+    ).toBeOnTheScreen();
+    const header = within(lineScore).getByTestId('line-score-mlb-innings-header');
+    expect(within(header).getAllByText(/^\d+$/)).toHaveLength(9);
+    expect(within(lineScore).getByTestId('line-score-mlb-innings-home-2')).toHaveTextContent('1');
+    expect(within(lineScore).getByTestId('line-score-mlb-innings-away-9')).toHaveTextContent('0');
+    expect(screen.queryByTestId('line-score-nfl-final')).toBeNull();
   });
 
   it('selects another date from the strip and queries that date', async () => {
