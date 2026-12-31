@@ -298,6 +298,197 @@ describe('GameRow', () => {
   });
 });
 
+describe('GameRow NFL quarter line scores', () => {
+  it('renders a 4-quarter table with header, values and final totals for a final game', async () => {
+    const game = makeGame({
+      id: 'nfl-q-final',
+      status: 'final',
+      detail: 'Final',
+      away: { abbr: 'BAL', score: 10 },
+      home: { abbr: 'BUF', score: 36 },
+      quarters: {
+        away: [7, 0, 3, 0],
+        home: [10, 6, 7, 13],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const table = screen.getByTestId('quarter-score-nfl-q-final');
+    const header = within(table).getByTestId('quarter-score-nfl-q-final-header');
+    for (const period of [1, 2, 3, 4]) {
+      const cell = within(header).getByTestId(`quarter-score-nfl-q-final-period-${period}`);
+      expect(cell).toHaveTextContent(String(period));
+      expect(cell).toHaveStyle({ color: lightPalette.textTertiary, fontVariant: ['tabular-nums'] });
+    }
+    expect(within(header).getByTestId('quarter-score-nfl-q-final-final')).toHaveTextContent('F');
+
+    const awayRow = within(table).getByTestId('quarter-score-nfl-q-final-away');
+    const homeRow = within(table).getByTestId('quarter-score-nfl-q-final-home');
+    expect(within(awayRow).getByText('BAL')).toBeOnTheScreen();
+    expect(within(homeRow).getByText('BUF')).toBeOnTheScreen();
+
+    const awayQuarters = [7, 0, 3, 0];
+    const homeQuarters = [10, 6, 7, 13];
+    for (let period = 1; period <= 4; period += 1) {
+      expect(within(awayRow).getByTestId(`quarter-score-nfl-q-final-away-${period}`)).toHaveTextContent(
+        String(awayQuarters[period - 1]),
+      );
+      expect(within(homeRow).getByTestId(`quarter-score-nfl-q-final-home-${period}`)).toHaveTextContent(
+        String(homeQuarters[period - 1]),
+      );
+    }
+
+    // Final totals come from the game scores and use the leader styling.
+    const awayFinal = within(table).getByTestId('quarter-score-nfl-q-final-final-away');
+    const homeFinal = within(table).getByTestId('quarter-score-nfl-q-final-final-home');
+    expect(awayFinal).toHaveTextContent('10');
+    expect(homeFinal).toHaveTextContent('36');
+    expect(homeFinal).toHaveStyle({ fontWeight: '800', color: lightPalette.text });
+    expect(awayFinal).toHaveStyle({ color: lightPalette.textSecondary });
+
+    // The simple away/home team lines are replaced, not duplicated.
+    expect(within(table).getAllByText('BAL')).toHaveLength(1);
+    expect(within(table).getAllByText('BUF')).toHaveLength(1);
+    expect(screen.getByText('Final')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('BAL at BUF, 10 to 36, Final, quarters: BAL 7 0 3 0, BUF 10 6 7 13'),
+    ).toBeOnTheScreen();
+  });
+
+  it('labels overtime periods (OT, 2OT) and pads differing lengths', async () => {
+    const game = makeGame({
+      id: 'nfl-q-ot',
+      status: 'final',
+      detail: 'Final/OT',
+      away: { abbr: 'KC', score: 22 },
+      home: { abbr: 'BUF', score: 19 },
+      quarters: {
+        away: [7, 0, 3, 9, 3, 0],
+        home: [0, 10, 3, 6, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const header = screen.getByTestId('quarter-score-nfl-q-ot-header');
+    expect(within(header).getByTestId('quarter-score-nfl-q-ot-period-4')).toHaveTextContent('4');
+    expect(within(header).getByTestId('quarter-score-nfl-q-ot-period-5')).toHaveTextContent('OT');
+    expect(within(header).getByTestId('quarter-score-nfl-q-ot-period-6')).toHaveTextContent('2OT');
+    expect(within(header).getByTestId('quarter-score-nfl-q-ot-final')).toHaveTextContent('F');
+
+    expect(screen.getByTestId('quarter-score-nfl-q-ot-home-5')).toHaveTextContent('0');
+    expect(screen.getByTestId('quarter-score-nfl-q-ot-home-6')).toHaveTextContent('–');
+    expect(screen.getByTestId('quarter-score-nfl-q-ot-away-6')).toHaveTextContent('0');
+    expect(screen.getByTestId('quarter-score-nfl-q-ot-final-away')).toHaveTextContent('22');
+    expect(screen.getByTestId('quarter-score-nfl-q-ot-final-home')).toHaveTextContent('19');
+    expect(
+      screen.getByLabelText(
+        'KC at BUF, 22 to 19, Final/OT, quarters: KC 7 0 3 9 3 0, BUF 0 10 3 6 0 –',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('keeps live indicator and accent detail while showing quarters', async () => {
+    const game = makeGame({
+      id: 'nfl-q-live',
+      status: 'live',
+      detail: 'Q3 8:15',
+      away: { abbr: 'KC', score: 10 },
+      home: { abbr: 'BUF', score: 14 },
+      quarters: {
+        away: [7, 0, 3, 0],
+        home: [7, 0, 0, 7],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    const row = screen.getByTestId('game-row-nfl-q-live');
+    expect(within(row).getByTestId('live-indicator')).toBeOnTheScreen();
+    expect(screen.getByText('Q3 8:15')).toHaveStyle({ color: lightPalette.live, fontWeight: '800' });
+    expect(screen.getByTestId('quarter-score-nfl-q-live')).toBeOnTheScreen();
+    expect(screen.getByTestId('quarter-score-nfl-q-live-home-4')).toHaveTextContent('7');
+    expect(screen.getByTestId('quarter-score-nfl-q-live-final-home')).toHaveStyle({
+      fontWeight: '800',
+      color: lightPalette.text,
+    });
+    expect(screen.getByTestId('quarter-score-nfl-q-live-final-away')).toHaveStyle({
+      color: lightPalette.textSecondary,
+    });
+    expect(
+      screen.getByLabelText('KC at BUF, 10 to 14, live, Q3 8:15, quarters: KC 7 0 3 0, BUF 7 0 0 7'),
+    ).toBeOnTheScreen();
+  });
+
+  it('gives warning statuses muted quarter tables without bolding a leader', async () => {
+    const game = makeGame({
+      id: 'nfl-q-warn',
+      status: 'delayed',
+      detail: 'Weather delay',
+      away: { abbr: 'BAL', score: 3 },
+      home: { abbr: 'CIN', score: 0 },
+      quarters: {
+        away: [3, 0, 0, 0],
+        home: [0, 0, 0, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    expect(screen.getByText('Weather delay')).toHaveStyle({ color: lightPalette.warn });
+    const table = screen.getByTestId('quarter-score-nfl-q-warn');
+    expect(within(table).getByText('BAL')).toHaveStyle({ color: lightPalette.textSecondary });
+    expect(within(table).getByText('CIN')).toHaveStyle({ color: lightPalette.textSecondary });
+    expect(within(table).getByTestId('quarter-score-nfl-q-warn-away-1')).toHaveStyle({
+      color: lightPalette.textSecondary,
+    });
+    expect(within(table).getByTestId('quarter-score-nfl-q-warn-final-away')).toHaveStyle({
+      fontWeight: '700',
+      color: lightPalette.textSecondary,
+    });
+    expect(screen.queryByTestId('live-indicator')).toBeNull();
+    expect(
+      screen.getByLabelText(
+        'BAL at CIN, 3 to 0, Weather delay, quarters: BAL 3 0 0 0, CIN 0 0 0 0',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('keeps the simple team layout for a pre NFL game without quarters', async () => {
+    const game = makeGame({
+      id: 'nfl-pre-simple',
+      status: 'pre',
+      detail: '8:20 PM',
+      away: { abbr: 'SEA', score: 0 },
+      home: { abbr: 'LAR', score: 0 },
+    });
+    await render(<GameRow game={game} />);
+
+    expect(screen.queryAllByTestId(/^quarter-score-/)).toHaveLength(0);
+    expect(screen.getByText('SEA')).toBeOnTheScreen();
+    expect(screen.getByText('LAR')).toBeOnTheScreen();
+    expect(screen.getByText('8:20 PM')).toBeOnTheScreen();
+    expect(screen.getByLabelText('SEA at LAR, 8:20 PM')).toBeOnTheScreen();
+  });
+
+  it('does not render a quarter table for an MLB game with innings', async () => {
+    const game = makeGame({
+      id: 'mlb-no-quarters',
+      status: 'final',
+      detail: 'Final',
+      away: { abbr: 'MIA', score: 0 },
+      home: { abbr: 'PHI', score: 7 },
+      innings: {
+        away: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        home: [0, 1, 2, 0, 2, 0, 0, 2, 0],
+      },
+    });
+    await render(<GameRow game={game} />);
+
+    expect(screen.getByTestId('line-score-mlb-no-quarters')).toBeOnTheScreen();
+    expect(screen.queryAllByTestId(/^quarter-score-/)).toHaveLength(0);
+    expect(screen.getAllByText('MIA')).toHaveLength(2);
+    expect(screen.getAllByText('PHI')).toHaveLength(2);
+  });
+});
+
 describe('getGameAccessibilityLabel', () => {
   it('formats pre, live and final labels', () => {
     expect(getGameAccessibilityLabel(makeGame({ id: '1', status: 'pre', detail: 'Thu, 8:15 PM' }))).toBe(
@@ -350,6 +541,49 @@ describe('getGameAccessibilityLabel', () => {
         }),
       ),
     ).toBe('NYY at BOS, 2 to 4, live, Top 7th, line score: NYY 1 0 1 –, BOS 0 2 2 1');
+  });
+
+  it('appends a quarters summary when quarters are present', () => {
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'nfl-quarters',
+          status: 'final',
+          detail: 'Final',
+          away: { abbr: 'BAL', score: 10 },
+          home: { abbr: 'BUF', score: 36 },
+          quarters: { away: [7, 0, 3, 0], home: [10, 6, 7, 13] },
+        }),
+      ),
+    ).toBe('BAL at BUF, 10 to 36, Final, quarters: BAL 7 0 3 0, BUF 10 6 7 13');
+
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'nfl-quarters-pad',
+          status: 'live',
+          detail: 'Q4 2:00',
+          away: { abbr: 'KC', score: 10 },
+          home: { abbr: 'BUF', score: 14 },
+          quarters: { away: [7, 0, 3], home: [7, 0, 0, 7] },
+        }),
+      ),
+    ).toBe('KC at BUF, 10 to 14, live, Q4 2:00, quarters: KC 7 0 3 –, BUF 7 0 0 7');
+  });
+
+  it('leaves labels unchanged when quarters are absent or empty', () => {
+    expect(
+      getGameAccessibilityLabel(
+        makeGame({
+          id: 'nfl-empty-quarters',
+          status: 'final',
+          detail: 'Final',
+          away: { abbr: 'BAL', score: 24 },
+          home: { abbr: 'CIN', score: 27 },
+          quarters: { away: [], home: [] },
+        }),
+      ),
+    ).toBe('BAL at CIN, 24 to 27, Final');
   });
 
   it('leaves labels unchanged when innings are absent or empty', () => {

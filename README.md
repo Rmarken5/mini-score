@@ -72,6 +72,25 @@ Response schema:
 }
 ```
 
+- `quarters` is optional and only present for NFL games that have started or
+  finished (`status` `live` or `final`) and have at least one known quarter
+  score; it is omitted before the game starts and for all MLB games. It has
+  `away` and `home` arrays of per-quarter points where index `0` is Q1; entries
+  beyond the 4th are overtime periods (index `4` is OT, index `5` is 2OT, and
+  so on):
+
+```json
+{
+  "id": "401873026",
+  "startTime": "2026-11-01T18:00:00Z",
+  "away": {"abbr": "BUF", "score": 36},
+  "home": {"abbr": "BAL", "score": 10},
+  "status": "final",
+  "detail": "Final",
+  "quarters": {"away": [10, 6, 7, 13], "home": [7, 0, 3, 0]}
+}
+```
+
 Responses use `application/json; charset=utf-8` and share the existing HTTP
 caching layer: strong quoted `ETag` (variants `mlb:json` and `nfl:json`),
 `If-None-Match` → `304 Not Modified`, `Cache-Control`, and `Vary`.

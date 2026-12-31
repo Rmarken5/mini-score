@@ -362,7 +362,7 @@ func TestV1ScoreboardJSON_MLBInningsField(t *testing.T) {
 		Home:      scoreboard.Team{Abbr: "PHI", Score: 7},
 		Status:    scoreboard.StatusFinal,
 		Detail:    "Final",
-		Innings: &scoreboard.Innings{
+		Innings: &scoreboard.PeriodScores{
 			Away: []int{0, 0, 0, 0, 0, 0, 0, 0, 0},
 			Home: []int{0, 1, 2, 0, 2, 0, 0, 2, 0},
 		},
@@ -375,6 +375,54 @@ func TestV1ScoreboardJSON_MLBInningsField(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	want := `{"date":"2026-06-15","league":"mlb","games":[{"id":"823452","startTime":"2026-06-15T22:40:00Z","away":{"abbr":"MIA","score":0},"home":{"abbr":"PHI","score":7},"status":"final","detail":"Final","innings":{"away":[0,0,0,0,0,0,0,0,0],"home":[0,1,2,0,2,0,0,2,0]}}]}`
 	assert.Equal(t, want, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), `"quarters"`)
+}
+
+func TestV1ScoreboardJSON_NFLQuartersField(t *testing.T) {
+	date := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	board := scoreboard.NewBoard(date, scoreboard.LeagueNFL, []scoreboard.Game{{
+		ID:        "401873026",
+		StartTime: time.Date(2026, time.November, 1, 18, 0, 0, 0, time.UTC),
+		Away:      scoreboard.Team{Abbr: "BUF", Score: 36},
+		Home:      scoreboard.Team{Abbr: "BAL", Score: 10},
+		Status:    scoreboard.StatusFinal,
+		Detail:    "Final",
+		Quarters: &scoreboard.PeriodScores{
+			Away: []int{10, 6, 7, 13},
+			Home: []int{7, 0, 3, 0},
+		},
+	}})
+	e := newTestEcho(nil, &fakeNFLFacade{board: board})
+
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/nfl/2026-11-01", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	want := `{"date":"2026-11-01","league":"nfl","games":[{"id":"401873026","startTime":"2026-11-01T18:00:00Z","away":{"abbr":"BUF","score":36},"home":{"abbr":"BAL","score":10},"status":"final","detail":"Final","quarters":{"away":[10,6,7,13],"home":[7,0,3,0]}}]}`
+	assert.Equal(t, want, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), `"innings"`)
+}
+
+func TestV1ScoreboardJSON_NFLPreOmitsQuartersAndInnings(t *testing.T) {
+	date := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	board := scoreboard.NewBoard(date, scoreboard.LeagueNFL, []scoreboard.Game{{
+		ID:        "401873026",
+		StartTime: time.Date(2026, time.November, 1, 18, 0, 0, 0, time.UTC),
+		Away:      scoreboard.Team{Abbr: "BUF", Score: 0},
+		Home:      scoreboard.Team{Abbr: "BAL", Score: 0},
+		Status:    scoreboard.StatusPre,
+		Detail:    "1:00 PM",
+	}})
+	e := newTestEcho(nil, &fakeNFLFacade{board: board})
+
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/nfl/2026-11-01", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	want := `{"date":"2026-11-01","league":"nfl","games":[{"id":"401873026","startTime":"2026-11-01T18:00:00Z","away":{"abbr":"BUF","score":0},"home":{"abbr":"BAL","score":0},"status":"pre","detail":"1:00 PM"}]}`
+	assert.Equal(t, want, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), `"quarters"`)
+	assert.NotContains(t, rec.Body.String(), `"innings"`)
 }
 
 func TestV1ScoreboardJSON_InningsOmittedWhenUnknownOrNFL(t *testing.T) {
@@ -425,6 +473,7 @@ func TestV1ScoreboardJSON_InningsOmittedWhenUnknownOrNFL(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.NotContains(t, rec.Body.String(), `"innings"`)
+			assert.NotContains(t, rec.Body.String(), `"quarters"`)
 		})
 	}
 }

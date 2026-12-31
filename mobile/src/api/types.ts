@@ -11,10 +11,13 @@ export interface TeamScore {
   score: number;
 }
 
-export interface Innings {
+export interface PeriodScores {
   away: number[];
   home: number[];
 }
+
+/** @deprecated Use {@link PeriodScores}; kept as an alias for existing imports. */
+export type Innings = PeriodScores;
 
 export interface Game {
   id: string;
@@ -26,7 +29,12 @@ export interface Game {
   /** Display-ready status text, e.g. "Top 7th", "Q3 8:15", "Final", "7:05 PM". */
   detail: string;
   /** Per-inning runs (index 0 = inning 1). Only present for MLB games with inning data. */
-  innings?: Innings;
+  innings?: PeriodScores;
+  /**
+   * Per-quarter scores (index 0 = Q1; indices 4+ are overtime periods). Only
+   * present for NFL games that have started/finished.
+   */
+  quarters?: PeriodScores;
 }
 
 export interface Scoreboard {
@@ -77,26 +85,26 @@ function parseTeam(value: unknown, field: string): TeamScore {
   return { abbr: abbr.trim(), score };
 }
 
-function parseInningRuns(value: unknown): number[] | undefined {
+function parsePeriodValues(value: unknown): number[] | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     return undefined;
   }
-  const runs: number[] = [];
-  for (const run of value) {
-    if (typeof run !== 'number' || !Number.isFinite(run)) {
+  const scores: number[] = [];
+  for (const score of value) {
+    if (typeof score !== 'number' || !Number.isFinite(score)) {
       return undefined;
     }
-    runs.push(run);
+    scores.push(score);
   }
-  return runs;
+  return scores;
 }
 
-function parseInnings(value: unknown): Innings | undefined {
+function parsePeriodScores(value: unknown): PeriodScores | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const away = parseInningRuns(value.away);
-  const home = parseInningRuns(value.home);
+  const away = parsePeriodValues(value.away);
+  const home = parsePeriodValues(value.home);
   if (!away || !home) {
     return undefined;
   }
@@ -120,7 +128,8 @@ function parseGame(value: unknown): Game {
   if (!isGameStatus(status)) {
     throw new ScoreboardParseError('Game status is not recognised.');
   }
-  const innings = parseInnings(value.innings);
+  const innings = parsePeriodScores(value.innings);
+  const quarters = parsePeriodScores(value.quarters);
   return {
     id: id.trim(),
     startTime,
@@ -129,6 +138,7 @@ function parseGame(value: unknown): Game {
     status,
     detail,
     ...(innings ? { innings } : {}),
+    ...(quarters ? { quarters } : {}),
   };
 }
 
