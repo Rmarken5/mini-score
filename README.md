@@ -75,8 +75,9 @@ structured endpoint returns `501`.
 
 `mobile/` contains Mini Score, a deliberately small Expo (React Native) +
 TypeScript app for people who want only scoreboards: NFL and MLB tabs, a
-15-day date strip, and one list of games. No accounts, favorites, settings, or
-other features.
+15-day date strip, a month-calendar date picker for jumping to any date (the
+strip recenters on the picked date, with Today shortcuts), and one list of
+games. No accounts, favorites, settings, or other features.
 
 - Reads only the `/v1` JSON API; defaults to the production Cloud Run service
   and can be pointed elsewhere with `EXPO_PUBLIC_API_BASE_URL`.

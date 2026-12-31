@@ -177,54 +177,158 @@ export interface DateStripDay {
   accessibilityLabel: string;
 }
 
+/** Calendar month cursor; `month` is 1-12. */
+export interface MonthCursor {
+  year: number;
+  /** 1-12 */
+  month: number;
+}
+
+function makeDay(
+  year: number,
+  month: number,
+  dayOfMonth: number,
+  weekdayIndex: number,
+  isToday: boolean,
+): DateStripDay {
+  const weekdayLong = WEEKDAYS_LONG[weekdayIndex];
+  const monthLong = MONTHS_LONG[month - 1];
+  return {
+    key: formatDateKey(year, month, dayOfMonth),
+    year,
+    month,
+    dayOfMonth,
+    weekdayShort: WEEKDAYS_SHORT[weekdayIndex],
+    weekdayLong,
+    monthShort: MONTHS_SHORT[month - 1],
+    monthLong,
+    isToday,
+    accessibilityLabel: `${isToday ? 'Today, ' : ''}${weekdayLong}, ${monthLong} ${dayOfMonth}, ${year}`,
+  };
+}
+
 /**
- * Builds the horizontal date strip: `today - daysBefore` .. `today + daysAfter`.
+ * Builds the horizontal date strip: `centerKey - daysBefore` .. `centerKey + daysAfter`.
+ * Only the day whose key equals `todayKey` is marked as Today; when `todayKey`
+ * is omitted it defaults to `centerKey` (the original today-centred strip).
  * Works across month, year, leap-day and DST boundaries.
  */
 export function buildDateStrip(
-  todayKey: string,
+  centerKey: string,
   daysBefore: number = 7,
   daysAfter: number = 7,
+  todayKey: string = centerKey,
 ): DateStripDay[] {
+  requireCivil(centerKey);
   requireCivil(todayKey);
   if (!Number.isInteger(daysBefore) || !Number.isInteger(daysAfter) || daysBefore < 0 || daysAfter < 0) {
     throw new RangeError('Date strip bounds must be non-negative integers.');
   }
   const days: DateStripDay[] = [];
   for (let offset = -daysBefore; offset <= daysAfter; offset += 1) {
-    const key = addDays(todayKey, offset);
+    const key = addDays(centerKey, offset);
     const utc = civilToUtcNoon(requireCivil(key));
-    const weekdayIndex = utc.getUTCDay();
-    const year = utc.getUTCFullYear();
-    const month = utc.getUTCMonth() + 1;
-    const dayOfMonth = utc.getUTCDate();
-    const weekdayLong = WEEKDAYS_LONG[weekdayIndex];
-    const monthLong = MONTHS_LONG[month - 1];
-    const isToday = offset === 0;
-    days.push({
-      key,
-      year,
-      month,
-      dayOfMonth,
-      weekdayShort: WEEKDAYS_SHORT[weekdayIndex],
-      weekdayLong,
-      monthShort: MONTHS_SHORT[month - 1],
-      monthLong,
-      isToday,
-      accessibilityLabel: `${isToday ? 'Today, ' : ''}${weekdayLong}, ${monthLong} ${dayOfMonth}, ${year}`,
-    });
+    days.push(
+      makeDay(
+        utc.getUTCFullYear(),
+        utc.getUTCMonth() + 1,
+        utc.getUTCDate(),
+        utc.getUTCDay(),
+        key === todayKey,
+      ),
+    );
   }
   return days;
 }
 
-/** Compact human date for the list meta row, e.g. "Wed, Dec 30". */
-export function formatMediumDate(dateKey: string): string {
+/**
+ * Moves a 1-based month cursor by `delta` months, wrapping across years in
+ * both directions (e.g. Dec 2026 + 1 -> Jan 2027, Jan 2026 - 1 -> Dec 2025).
+ */
+export function addMonths(year: number, month: number, delta: number): MonthCursor {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new RangeError(`Invalid year/month: ${year}-${month}`);
+  }
+  if (!Number.isInteger(delta)) {
+    throw new RangeError(`Invalid month delta: ${delta}`);
+  }
+  const total = year * 12 + (month - 1) + delta;
+  const nextYear = Math.floor(total / 12);
+  return { year: nextYear, month: total - nextYear * 12 + 1 };
+}
+
+/** Number of calendar days in a 1-based month (Gregorian leap years). */
+export function daysInMonth(year: number, month: number): number {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new RangeError(`Invalid year/month: ${year}-${month}`);
+  }
+  // Day 0 of the following month is the last day of `month` (1-based here).
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, 0);
+  date.setUTCHours(12, 0, 0, 0);
+  return date.getUTCDate();
+}
+
+/** A month grid is always 6 weeks x 7 days, Sunday first. */
+export const MONTH_GRID_CELLS = 42;
+
+/**
+ * Builds a fixed 42-cell month grid (6 rows of 7, Sunday first). Leading and
+ * trailing cells outside the month are `null` padding; day cells are ordinary
+ * `DateStripDay` entries with `isToday: false` (the picker overlays today's
+ * marker from its own `today` prop).
+ */
+export function buildMonthGrid(year: number, month: number): (DateStripDay | null)[] {
+  const totalDays = daysInMonth(year, month);
+  const firstWeekday = civilToUtcNoon({ year, month, day: 1 }).getUTCDay();
+  const cells: (DateStripDay | null)[] = [];
+  for (let index = 0; index < MONTH_GRID_CELLS; index += 1) {
+    const dayOfMonth = index - firstWeekday + 1;
+    if (dayOfMonth < 1 || dayOfMonth > totalDays) {
+      cells.push(null);
+      continue;
+    }
+    const weekdayIndex = (firstWeekday + dayOfMonth - 1) % 7;
+    cells.push(makeDay(year, month, dayOfMonth, weekdayIndex, false));
+  }
+  return cells;
+}
+
+/** "December 2026" */
+export function formatMonthYear(year: number, month: number): string {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new RangeError(`Invalid year/month: ${year}-${month}`);
+  }
+  return `${MONTHS_LONG[month - 1]} ${year}`;
+}
+
+/** Full human date without the Today prefix, e.g. "Wednesday, December 30, 2026". */
+export function formatLongDate(dateKey: string): string {
   const civil = parseDateKey(dateKey);
   if (!civil) {
     return dateKey;
   }
   const weekdayIndex = civilToUtcNoon(civil).getUTCDay();
-  return `${WEEKDAYS_SHORT[weekdayIndex]}, ${MONTHS_SHORT[civil.month - 1]} ${civil.day}`;
+  return `${WEEKDAYS_LONG[weekdayIndex]}, ${MONTHS_LONG[civil.month - 1]} ${civil.day}, ${civil.year}`;
+}
+
+/**
+ * Compact human date for the list meta row, e.g. "Wed, Dec 30". When a
+ * `referenceDateKey` is given and falls in another year, the year is appended
+ * (e.g. "Mon, Jun 15, 2025") so cross-year dates stay unambiguous.
+ */
+export function formatMediumDate(dateKey: string, referenceDateKey?: string): string {
+  const civil = parseDateKey(dateKey);
+  if (!civil) {
+    return dateKey;
+  }
+  const weekdayIndex = civilToUtcNoon(civil).getUTCDay();
+  const formatted = `${WEEKDAYS_SHORT[weekdayIndex]}, ${MONTHS_SHORT[civil.month - 1]} ${civil.day}`;
+  const reference = referenceDateKey === undefined ? null : parseDateKey(referenceDateKey);
+  if (reference && reference.year !== civil.year) {
+    return `${formatted}, ${civil.year}`;
+  }
+  return formatted;
 }
 
 /** "Updated 15s ago" / "Updated 2m ago" / "Updated 1h ago" / "Updated 3d ago". */

@@ -5,7 +5,16 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider, type Metrics } from 'react-native-safe-area-context';
 
 import { writeSnapshot } from '../../api/cache';
-import { addDays, buildDateStrip, formatMediumDate, todayInTimeZone } from '../../lib/dates';
+import {
+  addDays,
+  addMonths,
+  buildDateStrip,
+  formatLongDate,
+  formatMediumDate,
+  formatMonthYear,
+  parseDateKey,
+  todayInTimeZone,
+} from '../../lib/dates';
 import { createQueryClient } from '../../queryClient';
 import { ScoreboardScreen } from '../ScoreboardScreen';
 import {
@@ -37,6 +46,9 @@ const tomorrow = addDays(today, 1);
 const days = buildDateStrip(today);
 const todayLabel = days[7]?.accessibilityLabel ?? '';
 const tomorrowDay = days[8];
+// Well outside the ±7-day strip, so it can only be reached through the calendar.
+const target = addDays(today, 40);
+const targetDayAfter = addDays(target, 1);
 
 const nflFinal = makeGame({
   id: 'nfl-final',
@@ -87,10 +99,50 @@ const mlbFinal = makeGame({
   away: { abbr: 'NYY', score: 3 },
   home: { abbr: 'BOS', score: 5 },
 });
+const targetGame = makeGame({
+  id: 'nfl-target',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'GB', score: 21 },
+  home: { abbr: 'DET', score: 24 },
+});
+const targetNextGame = makeGame({
+  id: 'nfl-target-next',
+  status: 'final',
+  detail: 'Final',
+  away: { abbr: 'CHI', score: 17 },
+  home: { abbr: 'MIN', score: 20 },
+});
 
 const todayBoard = makeBoard([nflFinal, nflLive, nflPre], { date: today });
 const mlbTodayBoard = makeBoard([mlbFinal], { date: today, league: 'mlb' });
 const tomorrowBoard = makeBoard([tomorrowFinal], { date: tomorrow });
+const targetBoard = makeBoard([targetGame], { date: target });
+const targetNextBoard = makeBoard([targetNextGame], { date: targetDayAfter });
+
+/** "December 2026" for a date key, optionally shifted by whole months. */
+function monthLabelFor(dateKey: string, delta = 0): string {
+  const civil = parseDateKey(dateKey);
+  if (!civil) {
+    throw new Error(`Invalid date key: ${dateKey}`);
+  }
+  const cursor = addMonths(civil.year, civil.month, delta);
+  return formatMonthYear(cursor.year, cursor.month);
+}
+
+/** Opens the calendar from the date button and pages forward to `targetKey`. */
+async function pickDateInCalendar(targetKey: string): Promise<void> {
+  await fireEvent.press(screen.getByTestId('open-date-picker'));
+  expect(screen.getByTestId('calendar-month-label')).toBeOnTheScreen();
+  for (let step = 0; step < 24 && !screen.queryByTestId(`calendar-day-${targetKey}`); step += 1) {
+    await fireEvent.press(screen.getByLabelText('Next month'));
+  }
+  const day = screen.queryByTestId(`calendar-day-${targetKey}`);
+  if (!day) {
+    throw new Error(`Calendar never showed ${targetKey}`);
+  }
+  await fireEvent.press(day);
+}
 
 const clients: QueryClient[] = [];
 let fetchMock: jest.Mock<Promise<Response>, FetchArgs>;
@@ -463,5 +515,218 @@ describe('ScoreboardScreen', () => {
       await jest.advanceTimersByTimeAsync(30_000);
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('ScoreboardScreen calendar date picker', () => {
+  it('opens the calendar from the date button on the selected month', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+    const openButton = screen.getByTestId('open-date-picker');
+    expect(openButton).toHaveAccessibleName(`Change date, currently ${formatLongDate(today)}`);
+    expect(openButton).toHaveProp('accessibilityHint', 'Opens a calendar to pick another date');
+    expect(
+      screen.getByRole('button', { name: `Change date, currently ${formatLongDate(today)}` }),
+    ).toBe(openButton);
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(today, today),
+    );
+    expect(screen.queryByTestId('jump-to-today')).toBeNull();
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+
+    await fireEvent.press(openButton);
+
+    expect(screen.getByTestId('calendar-month-label')).toHaveTextContent(monthLabelFor(today));
+    expect(screen.getByTestId(`calendar-day-${today}`)).toBeSelected();
+    expect(screen.getByTestId(`calendar-day-${today}`)).toHaveAccessibleName(todayLabel);
+    expect(screen.queryByTestId('jump-to-today')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks a date outside the ±7-day strip, queries it and re-centres the strip on it', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+      [scoreboardUrlFor('nfl', target)]: () => mockResponse(targetBoard, { etag: '"target"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId(`date-chip-${target}`)).toBeNull();
+    expect(screen.getByTestId(`date-chip-${today}`)).toBeSelected();
+
+    await pickDateInCalendar(target);
+
+    expect(await screen.findByLabelText('GB at DET, 21 to 24, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(target, today),
+    );
+    expect(screen.getByTestId('open-date-picker')).toHaveAccessibleName(
+      `Change date, currently ${formatLongDate(target)}`,
+    );
+
+    const chips = screen.getAllByTestId(/^date-chip-/);
+    expect(chips).toHaveLength(15);
+    expect(chips[0]).toHaveProp('testID', `date-chip-${addDays(target, -7)}`);
+    expect(chips[7]).toHaveProp('testID', `date-chip-${target}`);
+    expect(chips[7]).toBeSelected();
+    expect(chips[14]).toHaveProp('testID', `date-chip-${addDays(target, 7)}`);
+    // Today is no longer inside the visible window.
+    expect(screen.queryByTestId(`date-chip-${today}`)).toBeNull();
+    expect(screen.queryByLabelText(todayLabel)).toBeNull();
+    expect(
+      chips.every((chip) => !String(chip.props.accessibilityLabel).startsWith('Today, ')),
+    ).toBe(true);
+
+    const jumpButton = screen.getByTestId('jump-to-today');
+    expect(jumpButton).toHaveAccessibleName('Jump to today');
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input ?? ''))).toEqual([
+      scoreboardUrlFor('nfl', today),
+      scoreboardUrlFor('nfl', target),
+    ]);
+  });
+
+  it('returns to today from the "Jump to today" pill after browsing another date', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+      [scoreboardUrlFor('nfl', target)]: () => mockResponse(targetBoard, { etag: '"target"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+    await pickDateInCalendar(target);
+    expect(await screen.findByLabelText('GB at DET, 21 to 24, Final')).toBeOnTheScreen();
+    expect(screen.getByTestId('jump-to-today')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('jump-to-today'));
+
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(today, today),
+    );
+    const chips = screen.getAllByTestId(/^date-chip-/);
+    expect(chips).toHaveLength(15);
+    expect(chips[0]).toHaveProp('testID', `date-chip-${addDays(today, -7)}`);
+    expect(chips[7]).toHaveProp('testID', `date-chip-${today}`);
+    expect(chips[7]).toBeSelected();
+    expect(screen.queryByTestId(`date-chip-${target}`)).toBeNull();
+    expect(screen.queryByTestId('jump-to-today')).toBeNull();
+    expect(screen.getByText('Today')).toBeOnTheScreen();
+    // Today's board is still cached and fresh, so no extra request is needed.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns to today from the calendar\'s Today button', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+      [scoreboardUrlFor('nfl', target)]: () => mockResponse(targetBoard, { etag: '"target"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+    await pickDateInCalendar(target);
+    expect(await screen.findByLabelText('GB at DET, 21 to 24, Final')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('open-date-picker'));
+    // The calendar reopens on the picked date's month and marks it selected.
+    expect(screen.getByTestId('calendar-month-label')).toHaveTextContent(monthLabelFor(target));
+    expect(screen.getByTestId(`calendar-day-${target}`)).toBeSelected();
+
+    // Browse to a different month before using the footer shortcut.
+    await fireEvent.press(screen.getByLabelText('Next month'));
+    expect(screen.getByTestId('calendar-month-label')).toHaveTextContent(monthLabelFor(target, 1));
+    await fireEvent.press(screen.getByTestId('calendar-today'));
+
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(today, today),
+    );
+    const chips = screen.getAllByTestId(/^date-chip-/);
+    expect(chips).toHaveLength(15);
+    expect(chips[0]).toHaveProp('testID', `date-chip-${addDays(today, -7)}`);
+    expect(chips[7]).toHaveProp('testID', `date-chip-${today}`);
+    expect(chips[7]).toBeSelected();
+    expect(screen.queryByTestId(`date-chip-${target}`)).toBeNull();
+    expect(screen.queryByTestId('jump-to-today')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the selection and strip unchanged when the picker is closed without picking', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+    const chipsBefore = screen.getAllByTestId(/^date-chip-/).map((chip) => chip.props.testID);
+    expect(chipsBefore).toHaveLength(15);
+
+    // Close button, after browsing to another month.
+    await fireEvent.press(screen.getByTestId('open-date-picker'));
+    await fireEvent.press(screen.getByLabelText('Next month'));
+    expect(screen.getByTestId('calendar-month-label')).toHaveTextContent(monthLabelFor(today, 1));
+    await fireEvent.press(screen.getByTestId('calendar-close'));
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+
+    // Dimmed backdrop.
+    await fireEvent.press(screen.getByTestId('open-date-picker'));
+    await fireEvent.press(screen.getByTestId('calendar-backdrop'));
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+
+    // Android hardware back button.
+    await fireEvent.press(screen.getByTestId('open-date-picker'));
+    await fireEvent(screen.getByTestId('date-picker-modal'), 'requestClose');
+    expect(screen.queryByTestId('calendar-month-label')).toBeNull();
+
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(today, today),
+    );
+    expect(screen.getAllByTestId(/^date-chip-/).map((chip) => chip.props.testID)).toEqual(chipsBefore);
+    expect(screen.getByTestId(`date-chip-${today}`)).toBeSelected();
+    expect(screen.queryByTestId('jump-to-today')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the recentred strip in place when a chip inside it is pressed', async () => {
+    mockRoutes({
+      [scoreboardUrlFor('nfl', today)]: () => mockResponse(todayBoard, { etag: '"today"' }),
+      [scoreboardUrlFor('nfl', target)]: () => mockResponse(targetBoard, { etag: '"target"' }),
+      [scoreboardUrlFor('nfl', targetDayAfter)]: () =>
+        mockResponse(targetNextBoard, { etag: '"target-next"' }),
+    });
+
+    await renderScreen();
+    expect(await screen.findByLabelText('BAL at CIN, 24 to 27, Final')).toBeOnTheScreen();
+
+    await pickDateInCalendar(target);
+    expect(await screen.findByLabelText('GB at DET, 21 to 24, Final')).toBeOnTheScreen();
+
+    // A strip chip only changes the selection; the window stays centred on target.
+    await fireEvent.press(screen.getByTestId(`date-chip-${targetDayAfter}`));
+
+    expect(await screen.findByLabelText('CHI at MIN, 17 to 20, Final')).toBeOnTheScreen();
+    expect(screen.getByTestId('selected-date-label')).toHaveTextContent(
+      formatMediumDate(targetDayAfter, today),
+    );
+    const chips = screen.getAllByTestId(/^date-chip-/);
+    expect(chips[0]).toHaveProp('testID', `date-chip-${addDays(target, -7)}`);
+    expect(chips[7]).toHaveProp('testID', `date-chip-${target}`);
+    expect(chips[7]).not.toBeSelected();
+    expect(chips[8]).toHaveProp('testID', `date-chip-${targetDayAfter}`);
+    expect(chips[8]).toBeSelected();
+    expect(screen.getByTestId('jump-to-today')).toBeOnTheScreen();
+    expect(fetchMock.mock.calls.map(([input]) => urlOf(input ?? ''))).toEqual([
+      scoreboardUrlFor('nfl', today),
+      scoreboardUrlFor('nfl', target),
+      scoreboardUrlFor('nfl', targetDayAfter),
+    ]);
   });
 });
