@@ -1,7 +1,9 @@
+import { Platform } from 'react-native';
+
 /**
  * App-wide configuration. Values that must be known at bundle time live here.
  *
- * `EXPO_PUBLIC_API_BASE_URL` is inlined by Metro at build time; see `.env.example`.
+ * `EXPO_PUBLIC_*` values are inlined by Metro at build time; see `.env.example`.
  */
 export const DEFAULT_API_BASE_URL = 'https://mini-score-1029850161653.us-east4.run.app';
 
@@ -14,7 +16,33 @@ export function resolveApiBaseUrl(raw: string | undefined): string {
   return trimmed.replace(/\/+$/, '');
 }
 
+/** Normalises an optional http(s) URL; empty or non-http values become ''. */
+export function resolveOptionalUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^https?:\/\/\S+$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
 export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
+
+/** Public scoreboard website linked from the app footer (defaults to the service origin). */
+export function resolveWebsiteUrl(raw: string | undefined): string {
+  return resolveOptionalUrl(raw) || DEFAULT_API_BASE_URL;
+}
+
+export const WEBSITE_URL = resolveWebsiteUrl(process.env.EXPO_PUBLIC_WEBSITE_URL);
+
+/**
+ * Optional creator tip page linked from the app footer. It stays hidden unless
+ * configured. External creator-tip links are only offered on Android/web:
+ * Google Play treats a direct tip (100% to the creator, no digital benefit) as
+ * a peer-to-peer payment, while iOS requires in-app purchase for tips outside
+ * the US storefront, so iOS is deliberately left without the link.
+ */
+export const TIP_URL =
+  Platform.OS === 'ios' ? '' : resolveOptionalUrl(process.env.EXPO_PUBLIC_TIP_URL);
 
 /** North American sports dates are anchored to the Eastern time zone. */
 export const SCOREBOARD_TIME_ZONE = 'America/New_York';

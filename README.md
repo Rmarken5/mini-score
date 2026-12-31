@@ -110,8 +110,11 @@ structured endpoint returns `501`.
 `mobile/` contains Mini Score, a deliberately small Expo (React Native) +
 TypeScript app for people who want only scoreboards: NFL and MLB tabs, a
 15-day date strip, a month-calendar date picker for jumping to any date (the
-strip recenters on the picked date, with Today shortcuts), and one list of
-games. No accounts, favorites, settings, or other features.
+strip recenters on the picked date, with Today shortcuts), NFL quarter-by-
+quarter and MLB inning-by-inning line scores, and one list of games. No
+accounts, favorites, settings, ads, or tracking. The footer links to the live
+Mini Score website, and an optional creator tip link can be enabled with
+`EXPO_PUBLIC_TIP_URL` (hidden by default).
 
 - Reads only the `/v1` JSON API; defaults to the production Cloud Run service
   and can be pointed elsewhere with `EXPO_PUBLIC_API_BASE_URL`.
@@ -129,8 +132,10 @@ npx expo start      # press i, a, or w; or: npm run web / npm run android / npm 
 ```
 
 See [`mobile/README.md`](mobile/README.md) for the API contract, scripts, EAS
-build/submit steps, and design notes. CI runs the mobile typecheck and Jest
-suite in a separate `mobile` job.
+build/submit steps, and design notes, and [`mobile/RELEASE.md`](mobile/RELEASE.md)
+for release signing, the signed AAB/APK build script, and the Google Play
+upload checklist. CI runs the mobile typecheck and Jest suite in a separate
+`mobile` job.
 
 ## Quickstart (Docker Compose)
 

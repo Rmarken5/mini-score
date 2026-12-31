@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../api/client';
 import type { Game, League } from '../api/types';
+import { AppFooter } from '../components/AppFooter';
 import {
   BoardEmpty,
   BoardError,
@@ -23,7 +24,12 @@ import { DatePickerModal } from '../components/DatePickerModal';
 import { DateStrip } from '../components/DateStrip';
 import { GameRow } from '../components/GameRow';
 import { LeagueTabs } from '../components/LeagueTabs';
-import { DATE_STRIP_DAYS_AFTER, DATE_STRIP_DAYS_BEFORE } from '../config';
+import {
+  DATE_STRIP_DAYS_AFTER,
+  DATE_STRIP_DAYS_BEFORE,
+  TIP_URL,
+  WEBSITE_URL,
+} from '../config';
 import { useScoreboard } from '../hooks/useScoreboard';
 import {
   buildDateStrip,
@@ -220,7 +226,7 @@ export function ScoreboardScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: insets.bottom + spacing.xl },
+            { paddingBottom: spacing.lg },
             games.length === 0 && styles.listContentEmpty,
           ]}
           ListHeaderComponent={showOfflineBanner ? <OfflineBanner /> : undefined}
@@ -237,6 +243,7 @@ export function ScoreboardScreen() {
           }
         />
       )}
+      <AppFooter websiteUrl={WEBSITE_URL} tipUrl={TIP_URL} bottomInset={insets.bottom} />
       <DatePickerModal
         visible={pickerVisible}
         selectedDate={selectedDate}

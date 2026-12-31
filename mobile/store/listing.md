@@ -1,0 +1,104 @@
+# Google Play listing — Mini Score
+
+## App identity
+
+| Field | Value |
+| --- | --- |
+| App name | Mini Score |
+| Package | `com.miniscore.app` (permanent once uploaded — change in `app.json` before first upload if you want another namespace) |
+| Version | 1.0.0 (versionCode 1) |
+| Category | Sports |
+| Pricing | Free |
+| Ads | No |
+| In-app purchases | No (tip link disabled in this release) |
+| Contains user-generated content | No |
+
+## Store listing text
+
+**Title (max 30 chars):**
+
+```
+Mini Score: Just Scores
+```
+
+**Short description (max 80 chars):**
+
+```
+Simple NFL and MLB scoreboards. No accounts, no noise — just scores.
+```
+
+**Full description (max 4000 chars):**
+
+```
+Mini Score is a deliberately simple scoreboard for people who only want scores.
+
+NFL
+• Quarter-by-quarter line scores with a final column, including overtime
+• Live games update while you watch, with a live indicator and game clock
+• Pre-game matchups show the kickoff time
+
+MLB
+• Inning-by-inning line scores for every game
+• Final and live totals, status, and current inning
+• Jump to any date in seconds with the month calendar
+
+SMALL ON PURPOSE
+• NFL and MLB tabs, a 15-day date strip, a calendar, and one list of games
+• Light and dark themes that follow your phone
+• Opens instantly from a small on-device cache; unchanged scores cost almost no data
+• No accounts. No favorites. No settings. No ads. No tracking.
+• A footer link opens the Mini Score website in your browser
+
+Scores are provided for personal, informational use and may be delayed.
+Not affiliated with or endorsed by the National Football League or Major League Baseball.
+```
+
+**Release notes (max 500 chars) for 1.0.0:**
+
+```
+First release. NFL quarter-by-quarter line scores with final column, MLB
+inning-by-inning line scores, a 15-day date strip plus month calendar, live
+polling, light and dark themes, and a website link. Just scores — no accounts,
+no ads, no tracking.
+```
+
+## Graphics (in `mobile/store/assets/`)
+
+| Asset | File | Requirements |
+| --- | --- | --- |
+| App icon | `icon-512.png` | 512×512 PNG |
+| Feature graphic | `feature-graphic.png` | 1024×500, 24-bit PNG (no alpha) |
+| Phone screenshots | `phone-01-nfl-quarters.png`, `phone-02-mlb-innings.png`, `phone-03-calendar.png`, `phone-04-dark.png` | 1080×1920, 24-bit PNG (4 of 8 allowed) |
+
+Screenshots were captured from the real app UI (web build, same React Native
+code) at 1080×1920. Replace them with on-device captures if Play flags them.
+
+## Play Console answers (recommended)
+
+- **App access:** all functionality is available without login — "No special
+  access".
+- **Ads:** No ads.
+- **Data safety:** No data collected, no data shared; data is encrypted in
+  transit (HTTPS). The app has no accounts, analytics, ads, or tracking SDKs.
+  Cached scoreboards stay on-device and are deleted on uninstall. Confirm the
+  current Play Console definitions before submitting.
+- **Content rating questionnaire:** Sports app; no violence, sexuality,
+  profanity, drugs, gambling, or user-generated content → expect Everyone /
+  PEGI 3.
+- **Target audience:** 13+ (avoids Families-policy requirements; content is
+  suitable for general audiences).
+- **Government app / financial / health features:** No.
+- **Privacy policy URL:** host `mobile/store/privacy-policy.md` at a public URL
+  (for example GitHub Pages or any static site) and paste that URL.
+- **Developer contact:** your email + `https://github.com/Rmarken5/mini-score/issues`.
+- **App signing:** enroll in Play App Signing; upload `mini-score-1.0.0.aab`
+  signed with the upload key.
+
+## Optional tip link
+
+The "Tip the developer" footer link is hidden in this release. To enable it,
+set `EXPO_PUBLIC_TIP_URL` to an https tip page and rebuild (Android/web only;
+the link is never shown on iOS). On Google Play, keep it a direct, optional
+creator tip where 100% goes to you and the user gets no digital content,
+service, badge, or other benefit in return. Do not describe it as a charitable
+donation.
