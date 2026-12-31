@@ -75,7 +75,7 @@ answer, testing tracks, production access) is in [`store/PLAY_CONSOLE.md`](store
    yourself as a tester and install through the Play link on the phone.
 4. Store listing: copy from `store/listing.md`; upload `store/assets/icon-512.png`,
    `store/assets/feature-graphic.png`, and the four `phone-*.png` screenshots.
-5. Privacy policy: paste `https://mini-score-1029850161653.us-east4.run.app/privacy`
+5. Privacy policy: paste `https://mini-score.markenshop.dev/privacy`
    (served by the service's `/privacy` page; copy in `store/privacy-policy.md`).
 6. App content: Data safety (no data collected/shared), content rating
    (Everyone), target audience (13+), no ads. See `store/listing.md`.

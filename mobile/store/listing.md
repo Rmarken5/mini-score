@@ -91,11 +91,12 @@ code) at 1080×1920. Replace them with on-device captures if Play flags them.
 - **Target audience:** 13+ (avoids Families-policy requirements; content is
   suitable for general audiences).
 - **Government app / financial / health features:** No.
-- **Privacy policy URL:** `https://mini-score-1029850161653.us-east4.run.app/privacy`
+- **Privacy policy URL:** `https://mini-score.markenshop.dev/privacy`
   (public HTML page served by the Mini Score service; source in
   `service/internal/rest/http/handlers/templates/privacy.gotmpl`, copy in
   `mobile/store/privacy-policy.md`).
-- **Developer contact:** your email + `https://github.com/Rmarken5/mini-score/issues`.
+- **Developer contact:** your email, website `https://mini-score.markenshop.dev`, and
+  `https://github.com/Rmarken5/mini-score/issues`.
 - **App signing:** enroll in Play App Signing; upload `mini-score-1.0.0.aab`
   signed with the upload key.
 
