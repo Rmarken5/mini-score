@@ -82,6 +82,8 @@ func newTestEcho(mlb mlbfacade.ScoreFacade, nfl nflfacade.ScoreboardFacade) *ech
 	s := NewServer(mlb, nfl)
 	idx := NewIndexHandler(log.New(io.Discard, "", 0))
 	e.GET("/", idx.ServeHTTP)
+	privacy := NewPrivacyHandler(log.New(io.Discard, "", 0))
+	e.GET("/privacy", privacy.ServeHTTP)
 	e.GET("/mlb/:date", s.PrintBaseballGames)
 	e.GET("/mlb", s.PrintBaseballGames)
 	e.GET("/nfl/:date", s.PrintFootballGames)
@@ -103,7 +105,7 @@ func TestIndexHandler(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want %q", got, "text/html; charset=utf-8")
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Mini Score", `name="robots"`, `name="title"`} {
+	for _, want := range []string{"Mini Score", `name="robots"`, `name="title"`, `href="/privacy"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q:\n%s", want, body)
 		}
@@ -113,6 +115,75 @@ func TestIndexHandler(t *testing.T) {
 	}
 	if strings.ContainsAny(body, "\u201c\u201d\u2018\u2019") {
 		t.Errorf("body contains curly quotes:\n%s", body)
+	}
+}
+
+func TestPrivacyHandler(t *testing.T) {
+	e := newTestEcho(nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/privacy", nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want %q", got, "text/html; charset=utf-8")
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"<title>Privacy Policy - Mini Score</title>",
+		"Mini Score Privacy Policy",
+		"Effective date: December 30, 2026",
+		"What the app collects",
+		"Network requests",
+		"Sharing",
+		"Data stored on your device",
+		"Children",
+		"Contact",
+		`href="https://mini-score-1029850161653.us-east4.run.app"`,
+		`href="https://github.com/Rmarken5/mini-score/issues"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.ContainsAny(body, "\u201c\u201d\u2018\u2019") {
+		t.Errorf("body contains curly quotes:\n%s", body)
+	}
+}
+
+func TestPrivacyHandlerCaching(t *testing.T) {
+	e := newTestEcho(nil, nil)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/privacy", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != cacheControlIndex {
+		t.Fatalf("Cache-Control = %q, want %q", got, cacheControlIndex)
+	}
+	etag := rec.Header().Get("ETag")
+	if !strings.HasPrefix(etag, `"`) || !strings.HasSuffix(etag, `"`) || len(etag) < 3 {
+		t.Fatalf("ETag = %q, want quoted strong ETag", etag)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/privacy", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	e.ServeHTTP(rec304, req)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("conditional status = %d, want %d", rec304.Code, http.StatusNotModified)
+	}
+	if rec304.Body.Len() != 0 {
+		t.Errorf("304 body = %q, want empty", rec304.Body.String())
+	}
+	if got := rec304.Header().Get("ETag"); got != etag {
+		t.Errorf("304 ETag = %q, want %q", got, etag)
+	}
+	if got := rec304.Header().Get("Cache-Control"); got != cacheControlIndex {
+		t.Errorf("304 Cache-Control = %q, want %q", got, cacheControlIndex)
 	}
 }
 
