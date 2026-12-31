@@ -60,10 +60,7 @@ Not affiliated with or endorsed by the National Football League or Major League 
 **Release notes (max 500 chars) for 1.0.0:**
 
 ```
-First release. NFL quarter-by-quarter line scores with final column, MLB
-inning-by-inning line scores, a 15-day date strip plus month calendar, live
-polling, light and dark themes, and a website link. Just scores — no accounts,
-no ads, no tracking.
+First release. NFL quarter-by-quarter line scores with a final column, MLB inning-by-inning line scores, a 15-day date strip plus month calendar, live polling, light and dark themes, and a website link. Includes an optional tip button that opens Ko-fi in an in-app browser tab — nothing is unlocked in return. Just scores: no accounts, no ads, no tracking.
 ```
 
 ## Graphics (in `mobile/store/assets/`)
